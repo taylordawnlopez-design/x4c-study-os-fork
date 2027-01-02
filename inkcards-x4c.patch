@@ -9738,7 +9738,7 @@ index 2d8d7d5..a6cccc6 100644
    // Cover grid home splits navigation by button group (see below); the flat
    // next/previous cycle is for the classic list home only.
    if (!coverGridUi) {
-@@ -555,65 +1147,246 @@ void HomeActivity::render(RenderLock&&) {
+@@ -555,66 +1147,246 @@ void HomeActivity::render(RenderLock&&) {
      firstRenderDone = true;
      return;
    }
@@ -9915,7 +9915,7 @@ index 2d8d7d5..a6cccc6 100644
 +    renderer.drawText(SMALL_FONT_ID, infoX, titleTop + ui10Lh + 4, "No active book yet", p.ink,
 +                      EpdFontFamily::REGULAR);
 +  }
-+
+ 
 -  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
 +  // 2. FRONT & CENTER: Full Tortoise & Hare Forest Race Scene (y=176..476 on portrait)
 +  const int sceneTop = isPortrait ? 176 : (thumbY + maxCoverH + 6);
