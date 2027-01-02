@@ -5540,7 +5540,7 @@ index 9e59ed5..5b350b2 100644
 +  const int titleY = (h >= 720) ? 310 : (h / 2 - 48);
 +  const int divY = titleY + 58;
 +  const int subY = titleY + 86;
-+  renderer.drawCenteredText(UI_12_FONT_ID, titleY, safeMode ? "Safe Mode" : "Taylor's Reader", p.ink,
++  renderer.drawCenteredText(UI_12_FONT_ID, titleY, safeMode ? "Safe Mode" : "TaylorOS", p.ink,
 +                            EpdFontFamily::BOLD);
 +  x4c::drawAstroDivider(renderer, cx, divY, p.ink, p.bg);
 +  renderer.drawCenteredText(UI_10_FONT_ID, subY,
@@ -9574,7 +9574,7 @@ index 2d8d7d5..a6cccc6 100644
 +      lastRenderedClockMinute = clk.tm_hour * 60 + clk.tm_min;
 +    }
    }
-+  x4c::drawHomeStatusBar(renderer, pageWidth, headerBottom, "Taylor's Reader", "",
++  x4c::drawHomeStatusBar(renderer, pageWidth, headerBottom, "TaylorOS", "",
 +                         streakLbl.empty() ? nullptr : streakLbl.c_str(), pctStr.c_str(), true, battPct, p,
 +                         UI_10_FONT_ID, SMALL_FONT_ID, sidePad, hasHomeClock ? homeClockBuf : nullptr);
  
