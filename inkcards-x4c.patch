@@ -606,7 +606,7 @@ new file mode 100644
 index 0000000..b646f2b
 --- /dev/null
 +++ b/lib/games_core/HighScoreStore.h
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,91 @@
 +// Pure C++17 CRC32-guarded persistent Arcade High Scores & OS Settings store.
 +#pragma once
 +
@@ -630,6 +630,7 @@ index 0000000..b646f2b
 +  uint8_t sleepPolarityMode = 0u;  // bits 0..1 of [27]: 0=AUTO, 1=DARK, 2=LIGHT, 3=PIN
 +  uint8_t refreshCadenceIdx = 0u;  // bits 2..3 of [27]: 0=10, 1=20, 2=30, 3=OFF
 +  bool deckShuffle = false;        // bit 4 of [27]: shuffle InkCards queue
++  uint8_t raceMode = 0u;           // bits 5..7 of [24]: 0=Tortoise & Hare, 1=200 WPM Pace Car
 +
 +  static uint16_t cadenceTurns(uint8_t idx) {
 +    if (idx == 0u) return 10u;
@@ -655,7 +656,8 @@ index 0000000..b646f2b
 +    const uint16_t sm = sleepMask == 0u ? 0x0FFFu : static_cast<uint16_t>(sleepMask & 0x0FFFu);
 +    // Store inverted bits [10..11] in [24] bits 3..4 so legacy .sav files (bits 3..4 == 00) keep slots 11 & 12 enabled.
 +    const uint8_t topDisabled = static_cast<uint8_t>((~(sm >> 10)) & 0x03u);
-+    out[24] = static_cast<uint8_t>(((themeId == 1u) ? 1u : 0u) | (topDisabled << 3));
++    const uint8_t rm = static_cast<uint8_t>((raceMode < 2u ? raceMode : 0u) << 5);
++    out[24] = static_cast<uint8_t>(((themeId == 1u) ? 1u : 0u) | (topDisabled << 3) | rm);
 +    out[25] = static_cast<uint8_t>(sm & 0xFFu);
 +    out[26] = pinnedSleep;
 +    const uint8_t pol = sleepPolarityMode <= 3u ? sleepPolarityMode : 0u;
@@ -679,6 +681,8 @@ index 0000000..b646f2b
 +    maxInkStreak = readU32Le(&data[20]);
 +    const uint8_t rawTheme = static_cast<uint8_t>(data[24] & 0x07u);
 +    themeId = (rawTheme == 1u) ? 1u : 0u;
++    const uint8_t rawRace = static_cast<uint8_t>((data[24] >> 5) & 0x07u);
++    raceMode = (rawRace < 2u) ? rawRace : 0u;
 +    const uint8_t hiDisabled = static_cast<uint8_t>((data[27] >> 5) & 0x03u);
 +    const uint8_t topDisabled = static_cast<uint8_t>((data[24] >> 3) & 0x03u);
 +    const uint16_t hiMask = static_cast<uint16_t>(((~hiDisabled) & 0x03u) << 8);
@@ -3978,7 +3982,7 @@ new file mode 100644
 index 0000000..15ddd37
 --- /dev/null
 +++ b/src/activities/X4cTheme.h
-@@ -0,0 +1,1646 @@
+@@ -0,0 +1,1866 @@
 +#pragma once
 +
 +#include <BookLedger.h>
@@ -4126,6 +4130,71 @@ index 0000000..15ddd37
 +  }
 +}
 +
++// Zero-heap SD-card 2-plane (opaque mask + 1-bit ink) sprite streamer ("RCE1" format).
++// Streams row-by-row from /race_art/<name>.bin using 64 B stack buffers; works in both Paper Classic & Night Ink.
++inline bool streamRaceSpriteFromSd(const GfxRenderer& r, const char* path, int centerX, int bottomY,
++                                   bool ink, bool bg) {
++  if (!path || !Storage.exists(path)) return false;
++  HalFile f;
++  if (!Storage.openFileForRead("RCE", path, f) || !f) {
++    f = HalFile{};
++    return false;
++  }
++  uint8_t hdr[8] = {};
++  if (f.read(hdr, 8) != 8 || hdr[0] != 'R' || hdr[1] != 'C' || hdr[2] != 'E' || hdr[3] != '1') {
++    f = HalFile{};
++    return false;
++  }
++  const int w = static_cast<int>(hdr[4]) | (static_cast<int>(hdr[5]) << 8);
++  const int h = static_cast<int>(hdr[6]) | (static_cast<int>(hdr[7]) << 8);
++  const int rb = (w + 7) / 8;
++  if (w <= 0 || h <= 0 || w > 256 || h > 256 || rb > 32) {
++    f = HalFile{};
++    return false;
++  }
++  const int ox = centerX - w / 2;
++  const int oy = bottomY - h;
++  const int scrW = r.getScreenWidth();
++  const int scrH = r.getScreenHeight();
++  uint8_t maskRow[32] = {};
++  uint8_t inkRow[32] = {};
++  for (int row = 0; row < h; ++row) {
++    if (f.read(maskRow, static_cast<size_t>(rb)) != rb ||
++        f.read(inkRow, static_cast<size_t>(rb)) != rb) {
++      break;
++    }
++    const int dy = oy + row;
++    if (dy < 0 || dy >= scrH) continue;
++    int runStart = -1;
++    bool runColor = false;
++    for (int col = 0; col < w; ++col) {
++      const int dx = ox + col;
++      const uint8_t shift = static_cast<uint8_t>(7 - (col & 7));
++      const bool opaque = (dx >= 0 && dx < scrW) && (((maskRow[col >> 3] >> shift) & 1u) != 0u);
++      const bool pixColor = opaque ? ((((inkRow[col >> 3] >> shift) & 1u) != 0u) ? ink : bg) : false;
++      if (opaque) {
++        if (runStart < 0) {
++          runStart = dx;
++          runColor = pixColor;
++        } else if (pixColor != runColor) {
++          r.fillRect(runStart, dy, dx - runStart, 1, runColor);
++          runStart = dx;
++          runColor = pixColor;
++        }
++      } else if (runStart >= 0) {
++        r.fillRect(runStart, dy, dx - runStart, 1, runColor);
++        runStart = -1;
++      }
++    }
++    if (runStart >= 0) {
++      const int endX = std::min(scrW, ox + w);
++      if (endX > runStart) r.fillRect(runStart, dy, endX - runStart, 1, runColor);
++    }
++  }
++  f = HalFile{};
++  return true;
++}
++
 +inline void drawSprite2x(const GfxRenderer& r, const char* const* rows, int rowCount, int colCount,
 +                         int centerX, int bottomY, int scale, bool ink, bool bg) {
 +  const int ox = centerX - (colCount * scale) / 2;
@@ -4245,10 +4314,12 @@ index 0000000..15ddd37
 +    drawForestPine(r, x + w - 40, groundY - 68, 46, ink, bg);
 +  }
 +
-+  // 2. Prominent shady Oak Tree + Resting Bush at the 70% mark!
++  // 2. Prominent shady Oak Tree + Resting Bush at the 70% mark (SD-streamed woodcut with fallback)!
 +  const int treeX = trackX + (trackW * 70) / 100;
 +  if (tallScene) {
-+    drawShadyOakAndBush(r, treeX, groundY - 1, ink, bg);
++    if (!streamRaceSpriteFromSd(r, "/race_art/oak_tree.bin", treeX, groundY + 2, ink, bg)) {
++      drawShadyOakAndBush(r, treeX, groundY - 1, ink, bg);
++    }
 +  } else {
 +    // Compact landscape fallback tree
 +    r.fillRect(treeX - 4, groundY - 46, 8, 46, ink);
@@ -4365,7 +4436,9 @@ index 0000000..15ddd37
 +  const int spriteScale = tallScene ? 2 : 1;
 +
 +  if (hareNapping) {
-+    drawSprite2x(r, kHareSleepSprite, 16, 34, treeX - 4, groundY + 4, spriteScale, ink, bg);
++    if (!tallScene || !streamRaceSpriteFromSd(r, "/race_art/hare_sleep.bin", treeX + 12, groundY + 1, ink, bg)) {
++      drawSprite2x(r, kHareSleepSprite, 16, 34, treeX - 4, groundY + 4, spriteScale, ink, bg);
++    }
 +    // Crisp floating "z  Z" sleep marks rising under the canopy
 +    const int zx1 = treeX + 20;
 +    const int zy1 = groundY - 46;
@@ -4382,11 +4455,162 @@ index 0000000..15ddd37
 +    r.fillRect(zx2 + 1, zy2 + 8, 2, 2, ink);
 +    r.fillRect(zx2, zy2 + 10, 10, 2, ink);
 +  } else {
-+    drawSprite2x(r, kHareRunSprite, 26, 32, hareX, groundY, spriteScale, ink, bg);
++    if (!tallScene || !streamRaceSpriteFromSd(r, "/race_art/hare_run.bin", hareX, groundY + 1, ink, bg)) {
++      drawSprite2x(r, kHareRunSprite, 26, 32, hareX, groundY, spriteScale, ink, bg);
++    }
 +  }
 +
 +  // Tortoise drawn last so it visibly marches right past the sleeping hare!
-+  drawSprite2x(r, kTortoiseSprite, 20, 32, tortX, groundY, spriteScale, ink, bg);
++  if (!tallScene || !streamRaceSpriteFromSd(r, "/race_art/tortoise.bin", tortX, groundY + 1, ink, bg)) {
++    drawSprite2x(r, kTortoiseSprite, 20, 32, tortX, groundY, spriteScale, ink, bg);
++  }
++}
++
++// 200 WPM Pace Car Race scene:
++//   - Top lane (PACE): sleek pace car fixed at 200 WPM (67% of 0..300 WPM track).
++//   - Bottom lane (YOU): sport racer positioned by your actual reading WPM so you can
++//     visually chase and overtake the 200 WPM benchmark.
++inline void drawPaceCarRaceScene(const GfxRenderer& r, int x, int y, int w, int h,
++                                 uint32_t userWpm, int bookPct, bool ink, bool bg, int fontSmall) {
++  if (w < 120 || h < 80) return;
++  const int pct = std::max(0, std::min(100, bookPct));
++  const bool tallScene = (h >= 210);
++  const int trackX = x + 36;
++  const int trackW = w - 76;
++  const int smallLh = r.getLineHeight(fontSmall);
++
++  // Top telemetry readout: PACE: 200 WPM | YOU: <N> WPM (+/-diff)
++  const int diff = static_cast<int>(userWpm) - 200;
++  char hdrBuf[64];
++  if (userWpm == 0u) {
++    std::snprintf(hdrBuf, sizeof(hdrBuf), "PACE: 200 WPM  |  YOU: -- WPM");
++  } else {
++    std::snprintf(hdrBuf, sizeof(hdrBuf), "PACE: 200 WPM  |  YOU: %u WPM (%+d)",
++                  static_cast<unsigned>(userWpm), diff);
++  }
++  r.drawText(fontSmall, x + 4, y + 4, hdrBuf, ink, EpdFontFamily::BOLD);
++
++  const int roadTop = tallScene ? (y + 52) : (y + 26);
++  const int roadBot = tallScene ? (y + 208) : (y + h - 22);
++  const int roadMid = (roadTop + roadBot) / 2;
++
++  // Alternating top & bottom racing kerbs
++  for (int kx = x; kx < x + w; kx += 24) {
++    const int kw = std::min(12, x + w - kx);
++    r.fillRect(kx, roadTop - 5, kw, 5, ink);
++    r.fillRect(kx, roadBot, kw, 5, ink);
++  }
++  r.fillRect(x, roadTop, w, 2, ink);
++  r.fillRect(x, roadBot - 1, w, 2, ink);
++
++  // Dashed center lane divider
++  for (int dx = x + 8; dx < x + w - 8; dx += 28) {
++    const int dw = std::min(14, x + w - 8 - dx);
++    r.fillRect(dx, roadMid - 1, dw, 2, ink);
++  }
++
++  // Vertical dashed 200 WPM pace reference line (200 / 300 = 67%)
++  const int paceX = trackX + (trackW * 200) / 300;
++  for (int dy = roadTop + 4; dy < roadBot - 4; dy += 8) {
++    r.fillRect(paceX, dy, 1, std::min(4, roadBot - 4 - dy), ink);
++  }
++  if (tallScene) {
++    const int tw = r.getTextWidth(fontSmall, "200 WPM", EpdFontFamily::REGULAR);
++    r.drawText(fontSmall, paceX - tw / 2, roadTop - smallLh - 8, "200 WPM", ink, EpdFontFamily::REGULAR);
++  }
++
++  // Checkered finish strip at right (300 WPM)
++  const int finX = trackX + trackW + 18;
++  for (int fy = roadTop; fy < roadBot; fy += 8) {
++    const int fh = std::min(8, roadBot - fy);
++    for (int fc = 0; fc < 2; ++fc) {
++      if ((((fy - roadTop) / 8 + fc) & 1) == 0) {
++        r.fillRect(finX + fc * 8, fy, 8, fh, ink);
++      }
++    }
++  }
++
++  // Lane labels on left
++  r.drawText(fontSmall, x + 4, roadTop + 6, "PACE", ink, EpdFontFamily::REGULAR);
++  r.drawText(fontSmall, x + 4, roadMid + 6, "YOU", ink, EpdFontFamily::REGULAR);
++
++  // Full-fledged 2x-scaled 1-bit car sprites
++  static constexpr const char* kPaceCarSprite[14] = {
++      "..............####..................",
++      ".............#oooo#.................",
++      ".........##############.............",
++      ".......##ooo#oooo#ooooo##...........",
++      "......#oooo#oooooo#oooooo##.........",
++      "....##oooo#oooooooo#ooooooo####.....",
++      "..##oooooo##########ooooooooooo##...",
++      ".#ooooooooooooooooooooooooooooooo#..",
++      ".#ooo########################oooo#..",
++      ".#oo#oooooooooooooooooooooooo#ooo#..",
++      ".#oo#o#####oooooooooooo#####o#ooo#..",
++      "..####o###o############o###o#####...",
++      ".....#o###o#..........#o###o#.......",
++      "......#####............#####........",
++  };
++  static constexpr const char* kPlayerCarSprite[13] = {
++      ".####...............................",
++      "..#oo#..............................",
++      "..#oo#.......#######................",
++      "..#oo#.....##ooooooo##..............",
++      "..#ooo#####ooo#####ooo###...........",
++      "..#oooooooooo#ooooo#ooooo####.......",
++      ".#ooooooooooo#oo#oo#ooooooooo####...",
++      ".#ooooooooooooooooooooooooooooooo##.",
++      ".#ooo##########################ooo#.",
++      ".#oo#o#####oooooooooooooo#####o#oo#.",
++      "..####o###o##############o###o####..",
++      ".....#o###o#............#o###o#.....",
++      "......#####..............#####......",
++  };
++
++  const int spriteScale = tallScene ? 2 : 1;
++  const uint32_t clampedWpm = userWpm > 300u ? 300u : userWpm;
++  const int userX = trackX + static_cast<int>((static_cast<uint64_t>(trackW) * clampedWpm) / 300u);
++
++  // Speed streaks behind Pace Car
++  const int paceBotY = roadMid - (tallScene ? 12 : 4);
++  if (tallScene) {
++    r.fillRect(paceX - 58, paceBotY - 22, 18, 2, ink);
++    r.fillRect(paceX - 66, paceBotY - 14, 26, 2, ink);
++    r.fillRect(paceX - 54, paceBotY - 6, 14, 2, ink);
++  }
++  if (!tallScene || !streamRaceSpriteFromSd(r, "/race_art/pace_car.bin", paceX, paceBotY + 4, ink, bg)) {
++    drawSprite2x(r, kPaceCarSprite, 14, 36, paceX, paceBotY, spriteScale, ink, bg);
++  }
++
++  // Speed streaks behind Player Car (when moving)
++  const int userBotY = roadBot - (tallScene ? 12 : 4);
++  if (tallScene && userWpm > 0u) {
++    if (userX - 60 > x + 4) r.fillRect(userX - 58, userBotY - 20, 18, 2, ink);
++    if (userX - 68 > x + 4) r.fillRect(userX - 66, userBotY - 12, 26, 2, ink);
++    if (userX - 56 > x + 4) r.fillRect(userX - 54, userBotY - 4, 14, 2, ink);
++  }
++  if (!tallScene || !streamRaceSpriteFromSd(r, "/race_art/player_car.bin", userX, userBotY + 4, ink, bg)) {
++    drawSprite2x(r, kPlayerCarSprite, 13, 36, userX, userBotY, spriteScale, ink, bg);
++  }
++
++  // Scale ticks below road (0, 100, 200, 300 WPM) + crisp book progress bar
++  if (tallScene) {
++    static constexpr int kTicks[4] = {0, 100, 200, 300};
++    static constexpr const char* kTickLbls[4] = {"0", "100", "200", "300 WPM"};
++    for (int i = 0; i < 4; ++i) {
++      const int tx = trackX + (trackW * kTicks[i]) / 300;
++      r.fillRect(tx, roadBot + 7, 1, 6, ink);
++      const int lw = r.getTextWidth(fontSmall, kTickLbls[i], EpdFontFamily::REGULAR);
++      const int lx = (i == 3) ? (tx - lw + 12) : (tx - lw / 2);
++      r.drawText(fontSmall, lx, roadBot + 15, kTickLbls[i], ink, EpdFontFamily::REGULAR);
++    }
++    const int barY = roadBot + 15 + smallLh + 10;
++    r.drawRect(trackX, barY, trackW, 7, 1, ink);
++    if (pct > 0) {
++      const int fillW = std::max(3, ((trackW - 2) * pct) / 100);
++      r.fillRect(trackX + 1, barY + 1, std::min(trackW - 2, fillW), 5, ink);
++    }
++  }
 +}
 +
 +// Minimalist battery readout: percentage text only (no joint glyph).
@@ -9387,7 +9611,7 @@ index 2d8d7d5..a6cccc6 100644
    return count;
  }
  
-@@ -299,8 +619,110 @@ void HomeActivity::onEnter() {
+@@ -299,8 +619,112 @@ void HomeActivity::onEnter() {
      continueReadingProgress = loadBookProgress(recentBooks.front().path);
    }
  
@@ -9395,8 +9619,8 @@ index 2d8d7d5..a6cccc6 100644
 +  if (hasContinueReading && !recentBooks.empty() && continueReadingProgress < 0) {
 +    continueReadingProgress = loadBookProgress(recentBooks.front().path);
 +  }
-+  // Load persisted themeId (defaults to Night Ink = 1 on fresh boot) + streak badge.
-+  homeThemeId = 1u;
++  // Load persisted themeId (defaults to Paper Classic = 0 on fresh boot) + streak badge.
++  homeThemeId = 0u;
 +  homeStreakDays = 0u;
 +  homeBestStreakDays = 0u;
 +  homeBooksFinished = 0u;
@@ -9411,6 +9635,7 @@ index 2d8d7d5..a6cccc6 100644
 +  homeTodayMinutes = 0u;
 +  homeDailyGoalMinutes = inkcards::kDefaultDailyGoalMinutes;
 +  homeSleepPolarityMode = 0u;
++  homeRaceMode = 0u;
 +  {
 +    HalFile hf;
 +    if (Storage.exists("/games/highscores.sav") && Storage.openFileForRead("HOME", "/games/highscores.sav", hf) && hf) {
@@ -9422,6 +9647,7 @@ index 2d8d7d5..a6cccc6 100644
 +          if (hs.deserialize(buf.data(), buf.size())) {
 +            homeThemeId = hs.themeId;
 +            homeSleepPolarityMode = hs.sleepPolarityMode;
++            homeRaceMode = hs.raceMode;
 +            SleepActivity::setSleepPolarityMode(hs.sleepPolarityMode);
 +          }
 +        }
@@ -9738,7 +9964,7 @@ index 2d8d7d5..a6cccc6 100644
    // Cover grid home splits navigation by button group (see below); the flat
    // next/previous cycle is for the classic list home only.
    if (!coverGridUi) {
-@@ -555,66 +1147,246 @@ void HomeActivity::render(RenderLock&&) {
+@@ -555,66 +1147,258 @@ void HomeActivity::render(RenderLock&&) {
      firstRenderDone = true;
      return;
    }
@@ -9917,10 +10143,22 @@ index 2d8d7d5..a6cccc6 100644
 +  }
  
 -  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
-+  // 2. FRONT & CENTER: Full Tortoise & Hare Forest Race Scene (y=176..476 on portrait)
++  // 2. FRONT & CENTER: Selected Home Race Scene (y=176..480 on portrait)
 +  const int sceneTop = isPortrait ? 176 : (thumbY + maxCoverH + 6);
 +  const int sceneH = isPortrait ? 304 : 112;
-+  x4c::drawTortoiseAndHareRaceScene(renderer, sidePad, sceneTop, innerW, sceneH, heroProg, p.ink, p.bg);
++  if (homeRaceMode == 1u) {
++    // Compute actual reading speed in WPM (standard ~250 words per page).
++    uint32_t userWpm = 0u;
++    if (homeTodayMinutes >= 2u && homeTodayPages > 0u) {
++      userWpm = (homeTodayPages * 250u) / homeTodayMinutes;
++    } else if (homeTotalMinutes > 0u && homeTotalPages > 0u) {
++      userWpm = (homeTotalPages * 250u) / homeTotalMinutes;
++    }
++    x4c::drawPaceCarRaceScene(renderer, sidePad, sceneTop, innerW, sceneH, userWpm, heroProg, p.ink, p.bg,
++                              SMALL_FONT_ID);
++  } else {
++    x4c::drawTortoiseAndHareRaceScene(renderer, sidePad, sceneTop, innerW, sceneH, heroProg, p.ink, p.bg);
++  }
 +
 +  // 3. Streamlined 3-Row Single-Line Menu (closer to bottom, clear inverted selection)
 +  struct MenuRowSpec {
@@ -10041,7 +10279,7 @@ diff --git a/src/activities/home/HomeActivity.h b/src/activities/home/HomeActivi
 index a395d1a..ce160e6 100644
 --- a/src/activities/home/HomeActivity.h
 +++ b/src/activities/home/HomeActivity.h
-@@ -28,6 +28,28 @@ class HomeActivity final : public Activity {
+@@ -28,6 +28,29 @@ class HomeActivity final : public Activity {
    }
    bool hasContinueReading = false;
    int continueReadingProgress = -1;
@@ -10062,6 +10300,7 @@ index a395d1a..ce160e6 100644
 +  uint32_t homeTodayMinutes = 0u;
 +  uint16_t homeDailyGoalMinutes = 60u;
 +  uint8_t homeSleepPolarityMode = 0u;  // 0=AUTO, 1=DARK, 2=LIGHT, 3=PIN
++  uint8_t homeRaceMode = 0u;           // 0=Tortoise & Hare, 1=200 WPM Pace Car
 +  bool quickCmdOpen = false;
 +  int quickCmdSel = 0;
 +  bool quickCmdSuppressRelease = false;
@@ -15277,7 +15516,7 @@ diff --git a/src/activities/settings/SettingsListActivity.cpp b/src/activities/s
 index 396e177..779ee48 100644
 --- a/src/activities/settings/SettingsListActivity.cpp
 +++ b/src/activities/settings/SettingsListActivity.cpp
-@@ -8,8 +8,12 @@
+@@ -8,8 +8,15 @@
  
  #include "MappedInputManager.h"
  #include "SettingsActivity.h"
@@ -15287,30 +15526,99 @@ index 396e177..779ee48 100644
  #include "components/UiAppHelpers.h"
 +#include "fontIds.h"
 +#include <HalPowerManager.h>
++#include <HalStorage.h>
++#include <HighScoreStore.h>
++#include <vector>
  
  namespace fui = freeink::ui;
  
-@@ -19,6 +23,19 @@ constexpr int16_t ICON_SIZE = 32;
+@@ -19,6 +23,85 @@ constexpr int16_t ICON_SIZE = 32;
  constexpr const freeink::Icon* SECTION_ICONS[SETTINGS_SECTION_COUNT] = {
      &icon_settings_32, &icon_smartphone_32, &icon_book_open_32, &icon_pointer_32, &icon_library_32, &icon_wifi_32,
  };
-+// Exact v12.7 SYS // SYSTEM top-level order:
-+// 01 File Transfer, 02 File Browser, 03 Display, 04 Reader, 05 Controls, 06 Library, 07 Connectivity, 08 System
++// Top-level Settings order with Home Race selector:
++// 01 File Transfer, 02 File Browser, 03 Home Race, 04 Display, 05 Reader, 06 Controls, 07 Library, 08 Connectivity, 09 System
 +constexpr const char* kSysLabels[SettingsListActivity::kSystemMenuCount] = {
-+    "File Transfer", "File Browser", "Display",      "Reader",
++    "File Transfer", "File Browser", "Home Race", "Display",      "Reader",
 +    "Controls",      "Library",      "Connectivity", "System",
 +};
 +constexpr const char* kSysBadges[SettingsListActivity::kSystemMenuCount] = {
-+    "USB/WIFI", "SD CARD", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
++    "USB/WIFI", "SD CARD", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 +};
 +constexpr SettingsSection kSysSections[SettingsListActivity::kSystemMenuCount] = {
-+    SettingsSection::End,     SettingsSection::End,    SettingsSection::Display, SettingsSection::Reader,
-+    SettingsSection::Controls, SettingsSection::Library, SettingsSection::Network, SettingsSection::General,
++    SettingsSection::End,     SettingsSection::End,    SettingsSection::End,
++    SettingsSection::Display, SettingsSection::Reader, SettingsSection::Controls,
++    SettingsSection::Library, SettingsSection::Network, SettingsSection::General,
 +};
++
++void sysSafeClose(HalFile& f) {
++  if (f) f = HalFile{};
++}
++
++uint8_t loadSysRaceMode() {
++  const char* const kPaths[2] = {"/games/highscores.sav", "/games/highscores.sav.bak"};
++  for (const char* path : kPaths) {
++    HalFile hf;
++    if (Storage.exists(path) && Storage.openFileForRead("SYS", path, hf) && hf) {
++      const size_t sz = hf.size();
++      if (sz == games::HighScoreData::kTotalSize) {
++        std::vector<uint8_t> buf(sz);
++        const bool ok = (hf.read(buf.data(), sz) == static_cast<int>(sz));
++        sysSafeClose(hf);
++        games::HighScoreData hs;
++        if (ok && hs.deserialize(buf.data(), buf.size())) return hs.raceMode;
++        continue;
++      }
++    }
++    sysSafeClose(hf);
++  }
++  return 0u;
++}
++
++void saveSysRaceMode(uint8_t nextMode) {
++  if (powerManager.getBatteryPercentage() < 10u) return;
++  games::HighScoreData hs;
++  const char* const kPaths[2] = {"/games/highscores.sav", "/games/highscores.sav.bak"};
++  for (const char* path : kPaths) {
++    HalFile hf;
++    if (Storage.exists(path) && Storage.openFileForRead("SYS", path, hf) && hf) {
++      const size_t sz = hf.size();
++      if (sz == games::HighScoreData::kTotalSize) {
++        std::vector<uint8_t> buf(sz);
++        const bool ok = (hf.read(buf.data(), sz) == static_cast<int>(sz));
++        sysSafeClose(hf);
++        if (ok && hs.deserialize(buf.data(), buf.size())) break;
++        continue;
++      }
++    }
++    sysSafeClose(hf);
++  }
++  hs.raceMode = (nextMode < 2u) ? nextMode : 0u;
++  Storage.mkdir("/games");
++  std::vector<uint8_t> out;
++  hs.serialize(out);
++  HalFile wf;
++  if (!Storage.openFileForWrite("SYS", "/games/highscores.sav.tmp", wf) || !wf) {
++    sysSafeClose(wf);
++    return;
++  }
++  const bool wrote = (wf.write(out.data(), out.size()) == out.size());
++  sysSafeClose(wf);
++  if (!wrote) {
++    Storage.remove("/games/highscores.sav.tmp");
++    return;
++  }
++  if (Storage.exists("/games/highscores.sav")) {
++    (void)Storage.replaceFile("/games/highscores.sav", "/games/highscores.sav.bak");
++  }
++  if (!Storage.replaceFile("/games/highscores.sav.tmp", "/games/highscores.sav")) {
++    Storage.remove("/games/highscores.sav.tmp");
++  }
++}
  }  // namespace
  
  SettingsListActivity::SettingsListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-@@ -74,14 +91,29 @@ void SettingsListActivity::buildScreen(UiScreen& screen) {
+@@ -74,14 +91,35 @@ void SettingsListActivity::buildScreen(UiScreen& screen) {
  }
  
  void SettingsListActivity::activateIndex(const int index) {
@@ -15327,14 +15635,20 @@ index 396e177..779ee48 100644
 +    activityManager.goToFileBrowser();
 +    return;
 +  }
-+  if (index >= 2 && index < kSystemMenuCount) {
++  if (index == 2) {
++    const uint8_t cur = loadSysRaceMode();
++    saveSysRaceMode(static_cast<uint8_t>((cur + 1u) % 2u));
++    requestUpdate();
++    return;
++  }
++  if (index >= 3 && index < kSystemMenuCount) {
 +    openSection(kSysSections[index]);
 +  }
  }
  
  void SettingsListActivity::openSection(const SettingsSection section) {
 -  nav.selected = static_cast<int>(section);
-+  for (int i = 2; i < kSystemMenuCount; ++i) {
++  for (int i = 3; i < kSystemMenuCount; ++i) {
 +    if (kSysSections[i] == section) {
 +      nav.selected = i;
 +      break;
@@ -15343,7 +15657,7 @@ index 396e177..779ee48 100644
    auto activity = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, section);
    if (!activity) {
      LOG_ERR("SETTINGS", "OOM: SettingsActivity");
-@@ -98,9 +130,29 @@ void SettingsListActivity::openSection(const SettingsSection section) {
+@@ -98,9 +130,32 @@ void SettingsListActivity::openSection(const SettingsSection section) {
  void SettingsListActivity::onBackButton() { onGoHome(); }
  
  void SettingsListActivity::drawChrome() {
@@ -15367,11 +15681,14 @@ index 396e177..779ee48 100644
 +  const int screenH = renderer.getScreenHeight();
 +  const x4c::Palette p = x4c::makePalette(0u);
 +  drawChrome();
-+  const int rowH = 60;
++  const uint8_t curRaceMode = loadSysRaceMode();
++  const char* raceBadge = (curRaceMode == 1u) ? "200 WPM CARS" : "TORTOISE & HARE";
++  const int rowH = 58;
 +  int y = x4c::kHeaderH + 8;
 +  for (int i = 0; i < kSystemMenuCount; ++i) {
 +    char idxBuf[4] = {static_cast<char>('0' + ((i + 1) / 10)), static_cast<char>('0' + ((i + 1) % 10)), '\0', '\0'};
-+    x4c::chrome::drawMenuRow(renderer, 0, y, screenW, rowH, idxBuf, kSysLabels[i], nullptr, kSysBadges[i],
++    const char* badge = (i == 2) ? raceBadge : kSysBadges[i];
++    x4c::chrome::drawMenuRow(renderer, 0, y, screenW, rowH, idxBuf, kSysLabels[i], nullptr, badge,
 +                             nav.selected == i, p, UI_10_FONT_ID, SMALL_FONT_ID);
 +    y += rowH;
 +  }
@@ -15395,7 +15712,7 @@ index 783df93..d788a10 100644
 +  void render(RenderLock&&) override;
  
   public:
-+  static constexpr int kSystemMenuCount = 8;
++  static constexpr int kSystemMenuCount = 9;
 +
    explicit SettingsListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                  SettingsSection openSection = SettingsSection::End);
