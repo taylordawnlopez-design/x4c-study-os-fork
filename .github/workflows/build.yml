@@ -137,7 +137,7 @@ jobs:
               f"| Commit | `{sha}` | pinned CrossPoint `a7821a2` |",
               f"| RAM | {ram_used:,} / {ram_total:,} B (**{ram_pct:.1f}%**) | <= 85.0% |",
               f"| Flash | {flash_used:,} / {flash_total:,} B (**{flash_pct:.1f}%**) | <= 90.0% |",
-              f"| Artifact Size | {fw_bytes:,} B | `firmware.bin` |",
+              f"| Artifact Size | {fw_bytes:,} B | `TaylorOS.bin` |",
               f"| Artifact SHA-256 | `{fw_sha}` | reproducible receipt |",
           ]
           text = "\n".join(summary) + "\n"
@@ -154,7 +154,8 @@ jobs:
               print(f"FAIL: Flash usage {flash_pct:.1f}% exceeds 90.0% gate", file=sys.stderr)
               sys.exit(1)
           PY
+          cp .pio/build/x4c/firmware.bin .pio/build/x4c/TaylorOS.bin
       - uses: actions/upload-artifact@v4
         with:
-          name: inkcards-x4c-firmware
-          path: cp/.pio/build/x4c/firmware.bin
+          name: TaylorOS
+          path: cp/.pio/build/x4c/TaylorOS.bin

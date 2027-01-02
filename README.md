@@ -4,11 +4,11 @@ CrossPoint Reader (keeps e-book reading) customized for **Taylor X4C**: Paper Cl
 ## Build
 1. Push this repository (including `.github`) to GitHub.
 2. Actions tab > Build X4 Classic firmware > Run workflow.
-3. Download the `inkcards-x4c-firmware` artifact (`firmware.bin`).
+3. Download the `TaylorOS` artifact (`TaylorOS.bin`).
 
 ## Install
 Back up the stock firmware first. Easiest route: install official CrossPoint (X4 Classic) from its web flasher,
-copy `firmware.bin` to the SD card, then use CrossPoint's SD firmware update in Settings.
+copy `TaylorOS.bin` to the SD card, then use CrossPoint's SD firmware update in Settings.
 X4 Classic only. Some China-market units block custom firmware.
 
 ## Decks
