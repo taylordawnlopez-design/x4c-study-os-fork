@@ -3978,7 +3978,7 @@ new file mode 100644
 index 0000000..15ddd37
 --- /dev/null
 +++ b/src/activities/X4cTheme.h
-@@ -0,0 +1,1442 @@
+@@ -0,0 +1,1646 @@
 +#pragma once
 +
 +#include <BookLedger.h>
@@ -4112,77 +4112,281 @@ index 0000000..15ddd37
 +  r.fillRect(cx + 8, cy - 2, 3, 1, ink);
 +}
 +
-+// Aesop's Tortoise & Hare 1-bit race progress bar:
-+//   - Tortoise always sits at the actual reading progress (0..100%).
-+//   - Hare sprints ahead early and stops to nap at ~30% (with tiny "z z" marks)
-+//     so the tortoise steadily passes it toward the finish flag at 100%.
-+inline void drawTortoiseAndHareBar(const GfxRenderer& r, int x, int y, int w, int progressPct,
-+                                   bool ink, bool bg) {
-+  if (w < 60) return;
++// Full-fledged 1-bit storybook Tortoise & Hare Forest Race scene:
++//   - Tortoise always marks exact book progress (0..100%).
++//   - Hare sprints ahead to 70% by the time the book reaches 30%,
++//     then curls up to nap under a shady forest oak tree & bush at 70%
++//     while the Tortoise steadily passes it to the checkered finish flag.
++inline void drawFilledCircle1Bit(const GfxRenderer& r, int cx, int cy, int rad, bool color) {
++  if (rad <= 0) return;
++  const int rr = rad * rad;
++  for (int dy = -rad; dy <= rad; ++dy) {
++    const int dx = static_cast<int>(std::sqrt(static_cast<double>(std::max(0, rr - dy * dy))));
++    r.fillRect(cx - dx, cy + dy, dx * 2 + 1, 1, color);
++  }
++}
++
++inline void drawSprite2x(const GfxRenderer& r, const char* const* rows, int rowCount, int colCount,
++                         int centerX, int bottomY, int scale, bool ink, bool bg) {
++  const int ox = centerX - (colCount * scale) / 2;
++  const int oy = bottomY - rowCount * scale;
++  for (int ry = 0; ry < rowCount; ++ry) {
++    const char* row = rows[ry];
++    for (int cx = 0; cx < colCount; ++cx) {
++      const char ch = row[cx];
++      if (ch == '#') {
++        r.fillRect(ox + cx * scale, oy + ry * scale, scale, scale, ink);
++      } else if (ch == 'o') {
++        r.fillRect(ox + cx * scale, oy + ry * scale, scale, scale, bg);
++      }
++    }
++  }
++}
++
++inline void drawForestPine(const GfxRenderer& r, int x, int baseY, int h, bool ink, bool bg) {
++  const int trunkH = std::max(6, h / 5);
++  r.fillRect(x - 2, baseY - trunkH, 5, trunkH, ink);
++  // 3 layered evergreen tiers with opaque bg interior so horizon line never cuts through
++  for (int tier = 2; tier >= 0; --tier) {
++    const int ty = baseY - h + tier * (h / 4);
++    const int th = std::max(10, h / 2 - tier * 3);
++    const int tw = 10 + tier * 6;
++    for (int dy = 0; dy <= th; ++dy) {
++      const int halfW = (tw * dy) / std::max(1, th);
++      if (halfW > 1) {
++        r.fillRect(x - halfW, ty + dy, halfW * 2 + 1, 1, bg);
++      }
++      r.fillRect(x - halfW, ty + dy, 2, 1, ink);
++      r.fillRect(x + halfW - 1, ty + dy, 2, 1, ink);
++    }
++    r.fillRect(x - tw, ty + th, tw * 2 + 1, 2, ink);
++  }
++}
++
++inline void drawShadyOakAndBush(const GfxRenderer& r, int x, int baseY, bool ink, bool bg) {
++  // Sturdy trunk tapering slightly toward flared roots
++  r.fillRect(x - 7, baseY - 96, 15, 74, ink);
++  r.fillRect(x - 10, baseY - 22, 21, 12, ink);
++  r.fillRect(x - 14, baseY - 10, 29, 10, ink);
++  // Bark highlight streaks
++  r.fillRect(x - 3, baseY - 82, 1, 62, bg);
++  r.fillRect(x + 3, baseY - 88, 1, 56, bg);
++  // Branches reaching into canopy
++  for (int i = 0; i < 24; ++i) {
++    r.fillRect(x - 5 - i, baseY - 78 - i, 4, 3, ink);
++    r.fillRect(x + 2 + i, baseY - 82 - i, 4, 3, ink);
++  }
++  // Layered oak canopy (bold ink outline + clean paper interior)
++  struct Blob { int dx; int dy; int rad; };
++  static constexpr Blob kBlobs[6] = {
++      {-36, -110, 28}, {34, -112, 27}, {-18, -134, 30},
++      {18, -132, 29},  {0, -146, 28},  {0, -114, 34},
++  };
++  for (const auto& b : kBlobs) {
++    drawFilledCircle1Bit(r, x + b.dx, baseY + b.dy, b.rad, ink);
++  }
++  for (const auto& b : kBlobs) {
++    drawFilledCircle1Bit(r, x + b.dx, baseY + b.dy, b.rad - 3, bg);
++  }
++  // Crisp foliage texture arcs inside canopy
++  static constexpr int kLeafPts[6][2] = {
++      {-34, -112}, {-12, -134}, {16, -126}, {30, -108}, {-4, -110}, {6, -146},
++  };
++  for (const auto& lp : kLeafPts) {
++    const int lx = x + lp[0];
++    const int ly = baseY + lp[1];
++    r.fillRect(lx - 7, ly - 2, 15, 2, ink);
++    r.fillRect(lx - 9, ly, 3, 2, ink);
++    r.fillRect(lx + 7, ly, 3, 2, ink);
++  }
++  // Cozy resting bush flanking the tree roots
++  static constexpr Blob kBush[4] = {
++      {-28, -6, 12}, {-16, -10, 14}, {24, -6, 12}, {36, -4, 10},
++  };
++  for (const auto& b : kBush) {
++    drawFilledCircle1Bit(r, x + b.dx, baseY + b.dy, b.rad, ink);
++  }
++  for (const auto& b : kBush) {
++    drawFilledCircle1Bit(r, x + b.dx, baseY + b.dy, b.rad - 2, bg);
++  }
++  r.fillRect(x - 46, baseY, 96, 14, bg);
++}
++
++inline void drawTortoiseAndHareRaceScene(const GfxRenderer& r, int x, int y, int w, int h,
++                                         int progressPct, bool ink, bool bg) {
++  if (w < 120 || h < 80) return;
 +  const int pct = std::max(0, std::min(100, progressPct));
-+  const int trackX = x + 10;
-+  const int trackW = w - 28;  // leaves room for finish flag at right end
-+  const int trackY = y + 26;  // ground line
++  const int groundY = y + h - 28;
++  const int trackX = x + 28;
++  const int trackW = w - 66;  // leaves clean room for tortoise start & finish flag
++  const bool tallScene = (h >= 210);
 +
-+  // Clean minimal track: thin ground line + filled portion up to tortoise %
-+  r.fillRect(trackX, trackY, trackW, 1, ink);
-+  const int tortX = trackX + (trackW * pct) / 100;
-+  if (pct > 0) {
-+    r.fillRect(trackX, trackY - 1, std::max(2, tortX - trackX), 3, ink);
++  // 1. Gentle rolling woodland horizon (single continuous smooth wave — zero intersecting arcs)
++  if (tallScene) {
++    const int hillBase = groundY - 78;
++    int prevHy = hillBase;
++    for (int px = x; px < x + w; ++px) {
++      const double t = static_cast<double>(px - x) / static_cast<double>(w);
++      const int hy = hillBase - static_cast<int>(16.0 * std::sin(t * 3.14159 * 2.2) +
++                                                 9.0 * std::cos(t * 3.14159 * 4.1));
++      if (px > x) {
++        const int y0 = std::min(prevHy, hy);
++        const int y1 = std::max(prevHy, hy);
++        r.fillRect(px, y0, 1, std::max(1, y1 - y0 + 1), ink);
++      }
++      prevHy = hy;
++    }
++    // Subtle distant forest pines perched along the rolling hillside
++    drawForestPine(r, x + 36, groundY - 68, 44, ink, bg);
++    drawForestPine(r, x + 66, groundY - 74, 54, ink, bg);
++    drawForestPine(r, x + 98, groundY - 64, 40, ink, bg);
++    drawForestPine(r, x + 158, groundY - 70, 48, ink, bg);
++    drawForestPine(r, x + 188, groundY - 76, 52, ink, bg);
++    drawForestPine(r, x + w - 40, groundY - 68, 46, ink, bg);
 +  }
 +
-+  // Tiny start tick & finish flag at 100%
-+  r.fillRect(trackX, trackY - 4, 1, 7, ink);
-+  const int flagX = trackX + trackW;
-+  r.fillRect(flagX, trackY - 16, 2, 19, ink);
-+  r.fillRect(flagX + 2, trackY - 16, 10, 7, ink);
-+  r.fillRect(flagX + 4, trackY - 14, 3, 3, bg);  // subtle checkered notch
-+  r.fillRect(flagX + 7, trackY - 11, 3, 2, bg);
-+
-+  // Hare position: sprints ahead until ~30%, then naps at 30% for the rest of the race.
-+  const bool hareNapping = (pct >= 30);
-+  const int harePct = hareNapping ? 30 : std::min(30, pct + 14);
-+  const int hareX = trackX + (trackW * harePct) / 100;
-+
-+  // Draw Hare (clear small backing so it stays crisp over the track if close)
-+  if (hareNapping) {
-+    // Curled sleeping hare at 30%
-+    r.fillRect(hareX - 7, trackY - 6, 14, 6, bg);
-+    r.fillRect(hareX - 6, trackY - 4, 11, 4, ink);      // curled body
-+    r.fillRect(hareX - 4, trackY - 6, 7, 2, ink);       // rounded back
-+    r.fillRect(hareX + 4, trackY - 5, 4, 4, ink);       // tucked head
-+    r.fillRect(hareX + 2, trackY - 8, 5, 2, ink);       // folded ears flat
-+    r.fillRect(hareX - 8, trackY - 3, 2, 2, ink);       // fluffy tail
-+    // Subtle "z" sleep ticks above
-+    r.fillRect(hareX + 6, trackY - 13, 3, 1, ink);
-+    r.fillRect(hareX + 7, trackY - 12, 1, 1, ink);
-+    r.fillRect(hareX + 6, trackY - 11, 3, 1, ink);
-+    r.fillRect(hareX + 10, trackY - 18, 4, 1, ink);
-+    r.fillRect(hareX + 12, trackY - 17, 1, 1, ink);
-+    r.fillRect(hareX + 11, trackY - 16, 1, 1, ink);
-+    r.fillRect(hareX + 10, trackY - 15, 4, 1, ink);
++  // 2. Prominent shady Oak Tree + Resting Bush at the 70% mark!
++  const int treeX = trackX + (trackW * 70) / 100;
++  if (tallScene) {
++    drawShadyOakAndBush(r, treeX, groundY - 1, ink, bg);
 +  } else {
-+    // Running hare with tall upright ears
-+    r.fillRect(hareX - 7, trackY - 14, 15, 14, bg);
-+    r.fillRect(hareX - 5, trackY - 7, 9, 4, ink);       // sleek body
-+    r.fillRect(hareX + 3, trackY - 10, 4, 4, ink);      // head
-+    r.fillRect(hareX + 2, trackY - 16, 2, 6, ink);      // ear 1
-+    r.fillRect(hareX + 5, trackY - 15, 1, 5, ink);      // ear 2
-+    r.fillRect(hareX - 7, trackY - 6, 2, 2, ink);       // tail
-+    r.fillRect(hareX - 5, trackY - 3, 2, 3, ink);       // rear stride leg
-+    r.fillRect(hareX + 4, trackY - 3, 2, 3, ink);       // front stride leg
++    // Compact landscape fallback tree
++    r.fillRect(treeX - 4, groundY - 46, 8, 46, ink);
++    drawFilledCircle1Bit(r, treeX, groundY - 58, 22, ink);
++    drawFilledCircle1Bit(r, treeX, groundY - 58, 19, bg);
 +  }
 +
-+  // Draw Tortoise at exact progressPct (drawn after hare so tortoise visibly leads when passing!)
-+  r.fillRect(tortX - 8, trackY - 10, 17, 10, bg);
-+  r.fillRect(tortX - 6, trackY - 6, 10, 4, ink);        // shell base
-+  r.fillRect(tortX - 5, trackY - 8, 8, 2, ink);         // shell dome
-+  r.fillRect(tortX - 3, trackY - 9, 4, 1, ink);         // shell crown
-+  r.fillRect(tortX - 2, trackY - 6, 1, 2, bg);          // tiny shell notch
-+  r.fillRect(tortX + 1, trackY - 6, 1, 2, bg);          // tiny shell notch
-+  r.fillRect(tortX + 4, trackY - 5, 4, 3, ink);         // little head peeking forward
-+  r.fillRect(tortX - 5, trackY - 2, 2, 2, ink);         // back foot
-+  r.fillRect(tortX + 1, trackY - 2, 2, 2, ink);         // front foot
++  // 3. Checkered Finish Flag at 100%
++  const int flagX = trackX + trackW;
++  r.fillRect(flagX, groundY - 54, 3, 54, ink);
++  r.fillRect(flagX + 3, groundY - 54, 24, 18, ink);
++  for (int fr = 0; fr < 3; ++fr) {
++    for (int fc = 0; fc < 4; ++fc) {
++      if (((fr + fc) & 1) != 0) {
++        r.fillRect(flagX + 3 + fc * 6, groundY - 54 + fr * 6, 6, 6, bg);
++      }
++    }
++  }
++
++  // 4. Forest terrain line, grass tufts, and trail pebbles
++  r.fillRect(x, groundY, w, 2, ink);
++  for (int gx = x + 14; gx < x + w - 14; gx += 38) {
++    r.fillRect(gx, groundY - 5, 1, 5, ink);
++    r.fillRect(gx - 2, groundY - 6, 1, 3, ink);
++    r.fillRect(gx + 2, groundY - 7, 1, 4, ink);
++    if (gx + 18 < x + w - 10) {
++      r.fillRect(gx + 16, groundY + 7, 7, 1, ink);
++    }
++  }
++
++  // Crisp progress bar directly below the trail
++  const int barY = groundY + 14;
++  r.drawRect(trackX, barY, trackW, 7, 1, ink);
++  if (pct > 0) {
++    const int fillW = std::max(3, ((trackW - 2) * pct) / 100);
++    r.fillRect(trackX + 1, barY + 1, std::min(trackW - 2, fillW), 5, ink);
++  }
++
++  // 5. Full-fledged 2x-scaled 1-bit character sprites
++  static constexpr const char* kTortoiseSprite[20] = {
++      "..........########..............",
++      ".......###oooooooo###...........",
++      ".....##ooo##oooo##ooo##.........",
++      "....#oooo#oo####oo#oooo#........",
++      "...#ooo##oooooooooo##ooo#.......",
++      "..#ooo#oo#oooooooo#oo#ooo#......",
++      "..#oo#oooo########oooo#oo#......",
++      ".#ooo#ooo#oooooooo#ooo#ooo#.....",
++      ".#oo#ooo#oooooooooo#ooo#oo#.####",
++      ".#oo####oooooooooooo####oo##ooo#",
++      ".#ooooooooooooooooooooooooooo#o#",
++      ".##########################oooo#",
++      "..#oooooooooooooooooooooo###ooo#",
++      "..########################.####.",
++      "....####............####........",
++      "...#oooo#..........#oooo#.......",
++      "...#oooo#..........#oooo#.......",
++      "..##oooo##........##oooo##......",
++      "..########........########......",
++      "................................",
++  };
++  static constexpr const char* kHareRunSprite[26] = {
++      ".....................##.........",
++      "....................#oo#...##...",
++      "...................#ooo#..#oo#..",
++      "...................#ooo#.#ooo#..",
++      "....................#ooo##ooo#..",
++      ".....................#oo##oo#...",
++      "......................#oooo#....",
++      "......................#ooooo#...",
++      ".....................#oooo#o##..",
++      ".....................#ooooooo#..",
++      "....................#ooooooo##..",
++      "..............######oooooooo#...",
++      "...........###oooooooooooooo#...",
++      "........###oooooooooooooooo#....",
++      ".....###oooooooooooooooooo#.....",
++      "...##oooooooooooooooooooo#......",
++      ".##oo#oooooooooooooooooo#.......",
++      "#ooo##ooooooooooooooooo#........",
++      ".####..##ooooooooooooo#.........",
++      "........##ooooooooo###oo#.......",
++      ".......#oo####ooooo#..#oo##.....",
++      "......#oo#....#####....##oo##...",
++      "....##oo#................#ooo#..",
++      "...#ooo#..................###...",
++      "..#ooo#.........................",
++      "..####..........................",
++  };
++  static constexpr const char* kHareSleepSprite[16] = {
++      "..................................",
++      "...........########...............",
++      "........###oooooooo###............",
++      "......##oooooooooooooo##..........",
++      ".....#oooooooooo######oo##........",
++      "....#ooooooooo##oooooo##oo#.......",
++      "...#ooooooooo#oooooooooo#oo#......",
++      "..###ooooooo#oooooooooooo#oo#.....",
++      ".#oo#ooooooo#ooooo###oooo#oo#.....",
++      ".#oo#oooooooo##ooo#oo####ooo#.....",
++      "..##ooooooooooo###oooooooooo#.....",
++      "...#ooooooooooooooooooooooo#......",
++      "....#######################.......",
++      "..................................",
++      "..................................",
++      "..................................",
++  };
++
++  // Hare reaches 70% by 30% of the book, then naps cozily under the tree for the rest!
++  const bool hareNapping = (pct >= 30);
++  const int harePct = hareNapping ? 70 : (10 + (pct * 60) / 30);
++  const int hareX = trackX + (trackW * harePct) / 100;
++  const int tortX = trackX + (trackW * pct) / 100;
++  const int spriteScale = tallScene ? 2 : 1;
++
++  if (hareNapping) {
++    drawSprite2x(r, kHareSleepSprite, 16, 34, treeX - 4, groundY + 4, spriteScale, ink, bg);
++    // Crisp floating "z  Z" sleep marks rising under the canopy
++    const int zx1 = treeX + 20;
++    const int zy1 = groundY - 46;
++    r.fillRect(zx1, zy1, 7, 2, ink);
++    r.fillRect(zx1 + 4, zy1 + 2, 2, 2, ink);
++    r.fillRect(zx1 + 2, zy1 + 4, 2, 2, ink);
++    r.fillRect(zx1, zy1 + 6, 7, 2, ink);
++    const int zx2 = treeX + 30;
++    const int zy2 = groundY - 64;
++    r.fillRect(zx2, zy2, 10, 2, ink);
++    r.fillRect(zx2 + 7, zy2 + 2, 2, 2, ink);
++    r.fillRect(zx2 + 5, zy2 + 4, 2, 2, ink);
++    r.fillRect(zx2 + 3, zy2 + 6, 2, 2, ink);
++    r.fillRect(zx2 + 1, zy2 + 8, 2, 2, ink);
++    r.fillRect(zx2, zy2 + 10, 10, 2, ink);
++  } else {
++    drawSprite2x(r, kHareRunSprite, 26, 32, hareX, groundY, spriteScale, ink, bg);
++  }
++
++  // Tortoise drawn last so it visibly marches right past the sleeping hare!
++  drawSprite2x(r, kTortoiseSprite, 20, 32, tortX, groundY, spriteScale, ink, bg);
 +}
 +
 +// Minimalist battery readout: percentage text only (no joint glyph).
@@ -9178,7 +9382,7 @@ index 2d8d7d5..a6cccc6 100644
      count++;
    }
 +  if (!coverGridUi) {
-+    return 4 + static_cast<int>(recentBooks.size());  // Library, InkCards, Settings, Extras
++    return 3 + static_cast<int>(recentBooks.size());  // Library & Study, Settings, Extras
 +  }
    return count;
  }
@@ -9336,13 +9540,16 @@ index 2d8d7d5..a6cccc6 100644
    const int menuCount = getMenuItemCount();
    const auto& metrics = UITheme::getInstance().getMetrics();
  
-@@ -364,7 +821,18 @@ void HomeActivity::loop() {
+@@ -364,7 +821,21 @@ void HomeActivity::loop() {
      const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
 +    if (!coverGridUi) {
-+      if (menuIndex == 0) onLibraryOpen();
-+      else if (menuIndex == 1) activityManager.goToInkCards();
-+      else if (menuIndex == 2) onSettingsOpen();
-+      else if (menuIndex == 3) {
++      if (menuIndex == 0) {
++        libraryStudyOpen = true;
++        libraryStudySel = 0;
++        requestUpdate();
++      } else if (menuIndex == 1) {
++        onSettingsOpen();
++      } else if (menuIndex == 2) {
 +        GamesActivity::openReadHubNext();
 +        activityManager.goToGames();
 +      }
@@ -9356,7 +9563,7 @@ index 2d8d7d5..a6cccc6 100644
          break;
        case HomeMenuItem::LIBRARY:
          onLibraryOpen();
-@@ -376,16 +834,150 @@ void HomeActivity::loop() {
+@@ -376,16 +834,173 @@ void HomeActivity::loop() {
          onOpdsBrowserOpen();
          break;
        case HomeMenuItem::FILE_TRANSFER:
@@ -9385,6 +9592,29 @@ index 2d8d7d5..a6cccc6 100644
 +    quickCmdSel = 0;
 +    quickCmdSuppressRelease = true;
 +    requestUpdate();
++    return;
++  }
++  if (libraryStudyOpen) {
++    if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
++      libraryStudyOpen = false;
++      requestUpdate();
++      return;
++    }
++    if (mappedInput.wasReleased(MappedInputManager::Button::Down) ||
++        mappedInput.wasReleased(MappedInputManager::Button::Right) ||
++        mappedInput.wasReleased(MappedInputManager::Button::Up) ||
++        mappedInput.wasReleased(MappedInputManager::Button::Left)) {
++      libraryStudySel = (libraryStudySel == 0) ? 1 : 0;
++      requestUpdate();
++      return;
++    }
++    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
++      const int pick = libraryStudySel;
++      libraryStudyOpen = false;
++      if (pick == 0) onLibraryOpen();
++      else activityManager.goToInkCards();
++      return;
++    }
 +    return;
 +  }
 +  if (quickCmdOpen) {
@@ -9508,7 +9738,7 @@ index 2d8d7d5..a6cccc6 100644
    // Cover grid home splits navigation by button group (see below); the flat
    // next/previous cycle is for the classic list home only.
    if (!coverGridUi) {
-@@ -555,66 +1147,236 @@ void HomeActivity::render(RenderLock&&) {
+@@ -555,65 +1147,246 @@ void HomeActivity::render(RenderLock&&) {
      firstRenderDone = true;
      return;
    }
@@ -9584,9 +9814,10 @@ index 2d8d7d5..a6cccc6 100644
 -    menuIcons.insert(menuIcons.begin(), Book);
 +  // 2. Hero Section (v12.12 balanced 480x800 vertical rhythm: y=42..290).
 +  const int thumbX = sidePad;            // 20
-+  const int thumbY = isPortrait ? 58 : (headerBottom + 10);
-+  const int maxCoverW = isPortrait ? 140 : 100;
-+  const int maxCoverH = isPortrait ? 196 : 146;
++  // Compact book backdrop at top so the Tortoise & Hare race is front and center.
++  const int thumbY = isPortrait ? 54 : (headerBottom + 8);
++  const int maxCoverW = isPortrait ? 76 : 64;
++  const int maxCoverH = isPortrait ? 108 : 90;
 +  const bool cardSelected = (!recentBooks.empty() && selectorIndex == 0);
 +  const int heroProg = !recentBooks.empty() && continueReadingProgress >= 0
 +                           ? (continueReadingProgress > 100 ? 100 : continueReadingProgress)
@@ -9650,109 +9881,118 @@ index 2d8d7d5..a6cccc6 100644
 +                      EpdFontFamily::BOLD);
 +  }
 +
-+  const int barY = isPortrait ? 268 : (thumbY + maxCoverH + 10);
++  const int ringR = isPortrait ? 26 : 0;
++  const int ringCx = infoRight - ringR;
++  const int ringCy = thumbY + maxCoverH / 2;
++  const int textMaxW = isPortrait ? std::max(90, ringCx - ringR - 12 - infoX) : infoW;
 +  if (!recentBooks.empty()) {
 +    const auto& bk = recentBooks.front();
 +    const uint32_t goalMin = homeDailyGoalMinutes >= 60u ? homeDailyGoalMinutes : 60u;
-+
-+    // Bold Title (up to 2 wrapped lines right below pill)
-+    const auto titleLines = renderer.wrappedText(UI_12_FONT_ID, bk.title.c_str(), infoW, 2);
-+    int ty = thumbY + pillH + (isPortrait ? 8 : 5);
-+    for (const auto& ln : titleLines) {
-+      renderer.drawText(UI_12_FONT_ID, infoX, ty, ln.c_str(), p.ink, EpdFontFamily::BOLD);
-+      ty += titleLh;
++    const std::string titleStr = truncateToWidth(renderer, UI_10_FONT_ID, bk.title, textMaxW);
++    const int ty = thumbY + pillH + 6;
++    renderer.drawText(UI_10_FONT_ID, infoX, ty, titleStr.c_str(), p.ink, EpdFontFamily::BOLD);
++    int nextY = ty + ui10Lh + 3;
++    if (!bk.author.empty()) {
++      const std::string auth = truncateToWidth(renderer, SMALL_FONT_ID, bk.author, textMaxW);
++      renderer.drawText(SMALL_FONT_ID, infoX, nextY, auth.c_str(), p.ink, EpdFontFamily::REGULAR);
++      nextY += smallLh + 5;
 +    }
-+
-+    // Author Line positioned dynamically below Title (ZERO overlap ever!)
-+    int authorBottom = ty;
-+    if (!bk.author.empty() && ty + 4 + smallLh < barY - 76) {
-+      const std::string auth = truncateToWidth(renderer, SMALL_FONT_ID, bk.author, infoW);
-+      renderer.drawText(SMALL_FONT_ID, infoX, ty + 4, auth.c_str(), p.ink, EpdFontFamily::REGULAR);
-+      authorBottom = ty + 4 + smallLh;
-+    }
-+
-+    // Lower hero open zone (authorBottom .. barY): Telemetry left + Goal Ring right (r=34)
-+    const int zoneTop = std::max(authorBottom + 8, isPortrait ? 176 : (authorBottom + 4));
-+    const int zoneBot = isPortrait ? 254 : (barY - 6);
-+    const int zoneMidY = (zoneTop + zoneBot) / 2;
-+    const int ringR = 34;
-+    const int ringCx = infoRight - ringR;  // 426
-+    const int ringCy = std::max(zoneTop + ringR, std::min(zoneBot - ringR, zoneMidY));
-+    const int textMaxW = isPortrait ? std::max(90, ringCx - ringR - 12 - infoX) : infoW;
-+
 +    const uint32_t matchedBookMins = (homeLastBookMatched || homeTitlesMatch(bk.title, homeLastBookTitle))
 +                                         ? homeLastBookMinutes
 +                                         : 0u;
 +    const std::string bookDur = (matchedBookMins == 0u)
 +                                    ? std::string("0m")
 +                                    : inkcards::ReadingStats::formatDuration(matchedBookMins);
-+    const std::string teleMain = truncateToWidth(renderer, UI_10_FONT_ID, std::to_string(heroProg) + "% · " + bookDur,
++    const std::string teleMain = truncateToWidth(renderer, SMALL_FONT_ID, std::to_string(heroProg) + "% · " + bookDur,
 +                                                 textMaxW);
-+    const bool hasOmni = (homeLastBookOmniTotal >= 2u);
-+    const int teleTotalH = hasOmni ? (ui10Lh + 4 + smallLh) : ui10Lh;
-+    const int teleY = zoneMidY - teleTotalH / 2;
-+    renderer.drawText(UI_10_FONT_ID, infoX, teleY, teleMain.c_str(), p.ink, EpdFontFamily::BOLD);
-+    if (hasOmni) {
-+      const std::string omniLbl = std::to_string(homeLastBookOmniDone) + "/" +
-+                                  std::to_string(homeLastBookOmniTotal) + " Omnibus";
-+      renderer.drawText(SMALL_FONT_ID, infoX, teleY + ui10Lh + 4, omniLbl.c_str(), p.ink, EpdFontFamily::REGULAR);
-+    }
-+
++    renderer.drawText(SMALL_FONT_ID, infoX, nextY, teleMain.c_str(), p.ink, EpdFontFamily::BOLD);
 +    if (isPortrait) {
-+      x4c::drawCircularGoalRing(renderer, ringCx, ringCy, ringR, 5, homeTodayMinutes, goalMin, p, SMALL_FONT_ID);
++      x4c::drawCircularGoalRing(renderer, ringCx, ringCy, ringR, 4, homeTodayMinutes, goalMin, p, SMALL_FONT_ID);
 +    }
 +  } else {
-+    const int titleTop = thumbY + pillH + 14;
-+    renderer.drawText(UI_12_FONT_ID, infoX, titleTop, "Open Library", p.ink, EpdFontFamily::BOLD);
-+    renderer.drawText(SMALL_FONT_ID, infoX, titleTop + titleLh + 6, "No active book yet", p.ink,
++    const int titleTop = thumbY + pillH + 10;
++    renderer.drawText(UI_10_FONT_ID, infoX, titleTop, "Open Library", p.ink, EpdFontFamily::BOLD);
++    renderer.drawText(SMALL_FONT_ID, infoX, titleTop + ui10Lh + 4, "No active book yet", p.ink,
 +                      EpdFontFamily::REGULAR);
 +  }
- 
--  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
-+  // Tortoise & Hare Progress Race (tortoise = actual %, hare naps at ~30% until passed)
-+  x4c::drawTortoiseAndHareBar(renderer, sidePad, barY - 22, innerW, heroProg, p.ink, p.bg);
-+  const int heroRuleY = isPortrait ? 316 : (barY + 26);
 +
-+  // 3. Minimal Vertical List Menu (generous whitespace, no boxy borders, no ledger, no leaf)
+-  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
++  // 2. FRONT & CENTER: Full Tortoise & Hare Forest Race Scene (y=176..476 on portrait)
++  const int sceneTop = isPortrait ? 176 : (thumbY + maxCoverH + 6);
++  const int sceneH = isPortrait ? 304 : 112;
++  x4c::drawTortoiseAndHareRaceScene(renderer, sidePad, sceneTop, innerW, sceneH, heroProg, p.ink, p.bg);
++
++  // 3. Streamlined 3-Row Single-Line Menu (closer to bottom, clear inverted selection)
 +  struct MenuRowSpec {
 +    const char* label;
 +    const char* meta;
 +  };
-+  const MenuRowSpec menuRows[4] = {
-+      {"Library", "Books & shelves"},
-+      {"InkCards", "Flashcards & study"},
++  static constexpr MenuRowSpec kMenuRows[3] = {
++      {"Library & Study", "Books & InkCards"},
 +      {"Settings", "Display & controls"},
 +      {"Extras", "Games, notes & tools"},
 +  };
-+  const int rowCount = 4;
++  const int rowCount = 3;
 +  const int activeMenuIdx = selectorIndex - static_cast<int>(recentBooks.size());
-+  const int labelLh = renderer.getLineHeight(UI_12_FONT_ID);
-+  const int rowH = isPortrait ? 78 : 50;
-+  const int listTop = heroRuleY + (isPortrait ? 36 : 12);
++  const int rowH = isPortrait ? 52 : 38;
++  const int rowGap = isPortrait ? 10 : 6;
++  const int totalListH = rowCount * rowH + (rowCount - 1) * rowGap;
++  const int listTop = isPortrait ? (footY - 52 - totalListH) : (sceneTop + sceneH + 8);
 +  (void)streamHomeLeafBin;
++  (void)titleLh;
 +
 +  for (int i = 0; i < rowCount; ++i) {
-+    const int ry = listTop + i * rowH;
++    const int ry = listTop + i * (rowH + rowGap);
 +    if (ry + rowH > footY) break;
 +    const bool sel = (activeMenuIdx == i);
-+    const int textX = sidePad + (sel ? 22 : 12);
++    const bool fg = sel ? p.bg : p.ink;
 +    if (sel) {
-+      // Calm quiet selection indicator: slender left bookmark bar (no harsh black box)
-+      renderer.fillRect(sidePad + 2, ry + 18, 4, rowH - 36, p.ink);
++      renderer.fillRect(sidePad, ry, innerW, rowH, p.ink);
++    } else {
++      renderer.fillRect(sidePad + 4, ry + rowH - 1, innerW - 8, 1, p.ink);
 +    }
-+    const int ty = ry + (rowH - (labelLh + smallLh + 6)) / 2;
-+    renderer.drawText(UI_12_FONT_ID, textX, ty, menuRows[i].label, p.ink,
++    const int labelY = ry + (rowH - ui10Lh) / 2;
++    const int metaY = ry + (rowH - smallLh) / 2;
++    const std::string lbl = sel ? (std::string("> ") + kMenuRows[i].label) : std::string(kMenuRows[i].label);
++    renderer.drawText(UI_10_FONT_ID, sidePad + 16, labelY, lbl.c_str(), fg,
 +                      sel ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
-+    renderer.drawText(SMALL_FONT_ID, textX, ty + labelLh + 4, menuRows[i].meta, p.ink,
++    const int metaW = renderer.getTextWidth(SMALL_FONT_ID, kMenuRows[i].meta, EpdFontFamily::REGULAR);
++    renderer.drawText(SMALL_FONT_ID, sidePad + innerW - 16 - metaW, metaY, kMenuRows[i].meta, fg,
 +                      EpdFontFamily::REGULAR);
 +  }
-+  // Quiet footer summary line near bottom (minimal reading time note instead of heavy ledger)
-+  if (isPortrait && footY - (listTop + rowCount * rowH) >= 48) {
++  if (isPortrait) {
 +    const std::string timeVal = (homeTotalMinutes == 0u)
 +                                    ? std::string("0m")
 +                                    : inkcards::ReadingStats::formatDuration(homeTotalMinutes);
 +    const std::string summary = std::to_string(homeBooksFinished) + " finished  ·  " + timeVal + " read";
-+    renderer.drawCenteredText(SMALL_FONT_ID, footY - 40, summary.c_str(), p.ink, EpdFontFamily::REGULAR);
++    renderer.drawCenteredText(SMALL_FONT_ID, footY - 34, summary.c_str(), p.ink, EpdFontFamily::REGULAR);
++  }
++
++  // Inline 2-item switcher when Library & Study is opened
++  if (libraryStudyOpen) {
++    const int ow = std::min(340, innerW - 16);
++    const int oh = 176;
++    const int ox = (pageWidth - ow) / 2;
++    const int oy = (pageHeight - hintH - oh) / 2;
++    renderer.fillRect(ox + 4, oy + 4, ow, oh, p.ink);
++    renderer.fillRect(ox, oy, ow, oh, p.bg);
++    renderer.drawRect(ox, oy, ow, oh, 2, p.ink);
++    renderer.drawText(SMALL_FONT_ID, ox + 18, oy + 14, "OPEN", p.ink, EpdFontFamily::BOLD);
++    renderer.fillRect(ox + 14, oy + 36, ow - 28, 1, p.ink);
++    static constexpr const char* kOpts[2] = {"Library", "InkCards"};
++    static constexpr const char* kSub[2] = {"Books & shelves", "Flashcards & study"};
++    for (int i = 0; i < 2; ++i) {
++      const int iy = oy + 48 + i * 58;
++      const bool sel = (libraryStudySel == i);
++      const bool fg = sel ? p.bg : p.ink;
++      if (sel) renderer.fillRect(ox + 14, iy, ow - 28, 48, p.ink);
++      renderer.drawText(UI_10_FONT_ID, ox + 26, iy + (48 - ui10Lh) / 2,
++                        (sel ? (std::string("> ") + kOpts[i]) : std::string(kOpts[i])).c_str(), fg,
++                        sel ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
++      const int sw = renderer.getTextWidth(SMALL_FONT_ID, kSub[i], EpdFontFamily::REGULAR);
++      renderer.drawText(SMALL_FONT_ID, ox + ow - 26 - sw, iy + (48 - smallLh) / 2, kSub[i], fg,
++                        EpdFontFamily::REGULAR);
++    }
 +  }
 +
 +  // Quick-Command Overlay (hold Select)
@@ -9801,7 +10041,7 @@ diff --git a/src/activities/home/HomeActivity.h b/src/activities/home/HomeActivi
 index a395d1a..ce160e6 100644
 --- a/src/activities/home/HomeActivity.h
 +++ b/src/activities/home/HomeActivity.h
-@@ -28,6 +28,26 @@ class HomeActivity final : public Activity {
+@@ -28,6 +28,28 @@ class HomeActivity final : public Activity {
    }
    bool hasContinueReading = false;
    int continueReadingProgress = -1;
@@ -9825,6 +10065,8 @@ index a395d1a..ce160e6 100644
 +  bool quickCmdOpen = false;
 +  int quickCmdSel = 0;
 +  bool quickCmdSuppressRelease = false;
++  bool libraryStudyOpen = false;
++  int libraryStudySel = 0;
    bool coverRendered = false;      // Track if cover has been rendered once
    bool coverBufferStored = false;  // Track if cover buffer is stored
    uint8_t* coverBuffer = nullptr;  // HomeActivity's own buffer for cover image
@@ -11952,11 +12194,12 @@ index 03a1e90..de0ab2c 100644
 @@ -43,7 +55,118 @@ constexpr unsigned long LONG_PRESS_MS = 1000;
  constexpr int RECENT_TAB = 0;
  constexpr int TITLE_TAB = 1;
- constexpr int AUTHOR_TAB = 2;
+-constexpr int AUTHOR_TAB = 2;
 -constexpr int TAB_SLOTS = AUTHOR_TAB + 1;
-+constexpr int GENRE_TAB = 3;
-+constexpr int READ_TAB = 4;
++constexpr int READ_TAB = 2;
 +constexpr int TAB_SLOTS = READ_TAB + 1;
++constexpr int AUTHOR_TAB = 3;
++constexpr int GENRE_TAB = 4;
 +
 +constexpr char BOOK_LEDGER_PATH[] = "/inkcards/state/books_stats.rev";
 +constexpr char BOOK_LEDGER_BAK[] = "/inkcards/state/books_stats.rev.bak";
@@ -12593,7 +12836,7 @@ index 03a1e90..de0ab2c 100644
 -  if (!query.empty()) return static_cast<int>(filteredCount);
 +  if (isReadTab()) return static_cast<int>(readEntries.size());
    if (openedOnly()) return pinnedTotal;
-+  if (!query.empty() || !readEntries.empty()) {
++  if (!query.empty() || !readEntries.empty() || hasHiddenOrDuplicateBooks) {
 +    return static_cast<int>(filteredCount) + (query.empty() ? pinnedCount() : 0);
 +  }
    // Pinned books already in the index are skipped below the pins, not doubled;
@@ -12608,7 +12851,7 @@ index 03a1e90..de0ab2c 100644
 -    return filtered[entry];
 +  if (isReadTab()) return entry;
 +  if (openedOnly()) return entry;
-+  if (!query.empty() || !readEntries.empty()) {
++  if (!query.empty() || !readEntries.empty() || hasHiddenOrDuplicateBooks) {
 +    const int idx = query.empty() ? (entry - pinnedCount()) : entry;
 +    if (idx < 0 || idx >= static_cast<int>(filteredCount) || !filtered) return 0;
 +    return filtered[idx];
@@ -12654,15 +12897,15 @@ index 03a1e90..de0ab2c 100644
    headerSearchTitle = query.empty() ? std::string() : "“" + query + "”";
 -  if (query.empty()) return;
 +  if (isReadTab()) return;
-+  const bool excludeFinished = !readEntries.empty();
-+  if (query.empty() && !excludeFinished) return;
++  const bool excludeHidden = !readEntries.empty() || hasHiddenOrDuplicateBooks;
++  if (query.empty() && !excludeHidden) return;
  
 -  const std::string needle = library::fold(query);
 +  const std::string needle = query.empty() ? std::string() : library::fold(query);
    const int total = static_cast<int>(index.bookCount());
    if (total <= 0) return;
  
-@@ -667,23 +1116,43 @@ void LibraryListActivity::applyFilter() {
+@@ -667,23 +1116,62 @@ void LibraryListActivity::applyFilter() {
      return;
    }
  
@@ -12687,6 +12930,25 @@ index 03a1e90..de0ab2c 100644
 +    if (ordinal < finishedFlags.size() && finishedFlags[ordinal] != 0u) continue;
 +    if (query.empty()) {
 +      if (isPinnedOverlap(row)) continue;
++      // Also guard against pinned recent books duplicating an index row via alternate path or title.
++      if (pinned > 0) {
++        library::ClixRecord prec{};
++        if (index.readRecord(ordinal, prec)) {
++          std::string ppath, ptitle;
++          index.readPath(prec, ppath);
++          if (!index.readTitle(prec, ptitle) || ptitle.empty()) index.readName(prec, ptitle);
++          bool dupPin = false;
++          for (int pi = 0; pi < pinned; ++pi) {
++            const RecentBook* pb = storeBook(pi);
++            if (!pb) continue;
++            if (pb->path == ppath || (!ptitle.empty() && pb->title == ptitle)) {
++              dupPin = true;
++              break;
++            }
++          }
++          if (dupPin) continue;
++        }
++      }
 +      matches[matchCount++] = static_cast<uint16_t>(row);
 +      continue;
 +    }
@@ -12906,7 +13168,7 @@ index 03a1e90..de0ab2c 100644
    drawPositionReadout();
    drawHoldHelp();
  
-@@ -1071,3 +1622,468 @@ void LibraryListActivity::drawFooter() {
+@@ -1071,3 +1622,528 @@ void LibraryListActivity::drawFooter() {
                                              canSearch ? tr(STR_SEARCH) : tr(STR_DIR_UP), tr(STR_DIR_DOWN));
    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
  }
@@ -13313,30 +13575,90 @@ index 03a1e90..de0ab2c 100644
 +  finishedFlags.clear();
 +  readEntries.clear();
 +  activeBookTotal = 0u;
++  hasHiddenOrDuplicateBooks = false;
 +  if (index.isOpen()) {
 +    const uint16_t n = index.bookCount();
 +    finishedFlags.assign(n, 0u);
 +    std::string path;
 +    std::string title;
++    std::string author;
 +    path.reserve(128);
 +    title.reserve(96);
++    author.reserve(64);
++    // Deterministic deduplication key (normalized title + author) -> kept ordinal & priority score.
++    struct SeenBook { uint32_t keyHash; uint16_t ord; uint8_t score; };
++    std::vector<SeenBook> seen;
++    seen.reserve(n);
++    auto normHash = [](const std::string& t, const std::string& a) -> uint32_t {
++      uint32_t h = 2166136261u;
++      auto feed = [&](const std::string& s) {
++        bool prevSp = true;
++        for (unsigned char ch : s) {
++          if (std::isalnum(ch)) {
++            h ^= static_cast<uint32_t>(std::tolower(ch));
++            h *= 16777619u;
++            prevSp = false;
++          } else if (!prevSp) {
++            h ^= static_cast<uint32_t>(' ');
++            h *= 16777619u;
++            prevSp = true;
++          }
++        }
++      };
++      feed(t);
++      h ^= 0x7Cu; h *= 16777619u;
++      feed(a);
++      return h;
++    };
++    auto pathScore = [](const std::string& p) -> uint8_t {
++      uint8_t s = 0u;
++      if (p.size() >= 5 && (p.compare(p.size() - 5, 5, ".epub") == 0 || p.compare(p.size() - 5, 5, ".EPUB") == 0)) s += 4u;
++      if (p.rfind("/Books/", 0) == 0 || p.rfind("/books/", 0) == 0) s += 2u;
++      return s;
++    };
 +    for (uint16_t ord = 0u; ord < n; ++ord) {
 +      library::ClixRecord rec{};
 +      if (!index.readRecord(ord, rec)) continue;
-+      path.clear();
-+      title.clear();
++      path.clear(); title.clear(); author.clear();
 +      if (!index.readPath(rec, path)) continue;
-+      if (path.rfind("/inkcards/", 0) == 0 || path.rfind("/MorningEdition/", 0) == 0) {
-+        finishedFlags[ord] = 1u;
++      const size_t slash = path.find_last_of('/');
++      const std::string base = (slash == std::string::npos) ? path : path.substr(slash + 1);
++      if (path.rfind("/inkcards/", 0) == 0 || path.rfind("/MorningEdition/", 0) == 0 ||
++          base.rfind("._", 0) == 0 || path.find("/.Trash") != std::string::npos) {
++        finishedFlags[ord] = 2u;
++        hasHiddenOrDuplicateBooks = true;
 +        continue;
 +      }
 +      if (!index.readTitle(rec, title) || title.empty()) index.readName(rec, title);
++      index.readAuthor(rec, author);
 +      const uint32_t bh = inkcards::BookLedger::computeBookHash(path, title);
 +      const auto* br = bookLedger.find(bh);
 +      if (br != nullptr && br->isFinished()) {
 +        finishedFlags[ord] = 1u;
++        hasHiddenOrDuplicateBooks = true;
 +        readEntries.push_back(ReadEntry{ord, br->totalMinutes(), br->lastReadDay});
-+      } else {
++        continue;
++      }
++      // Deduplicate copies with identical normalized title + author
++      const uint32_t kh = normHash(title, author);
++      const uint8_t sc = pathScore(path);
++      bool foundDup = false;
++      for (auto& sb : seen) {
++        if (sb.keyHash == kh) {
++          foundDup = true;
++          hasHiddenOrDuplicateBooks = true;
++          if (sc > sb.score) {
++            finishedFlags[sb.ord] = 2u;
++            sb.ord = ord;
++            sb.score = sc;
++          } else {
++            finishedFlags[ord] = 2u;
++          }
++          break;
++        }
++      }
++      if (!foundDup) {
++        seen.push_back(SeenBook{kh, ord, sc});
 +        ++activeBookTotal;
 +      }
 +    }
@@ -13394,7 +13716,7 @@ index 7715349..981314f 100644
    const char* headerTitle() const override;
  
    // Ring 0 is the strip; the selected BOOK is ring - 1, with the strip keeping
-@@ -144,6 +146,48 @@ class LibraryListActivity final : public UiTabListActivity {
+@@ -144,6 +146,49 @@ class LibraryListActivity final : public UiTabListActivity {
    // Direction-space translation of the matched rows. Call on sort toggles.
    void refreshOverlap();
  
@@ -13412,8 +13734,8 @@ index 7715349..981314f 100644
 +  std::string genreForOrdinal(uint16_t ordinal);
 +  std::string genreForEntry(int entry);
 +  void rebuildGenreOrder();
-+  bool isGenreTab() const { return activeTabIndex == 3; }
-+  bool isReadTab() const { return activeTabIndex == 4; }
++  bool isGenreTab() const { return activeTabIndex == 4; }
++  bool isReadTab() const { return activeTabIndex == 2; }
 +
 +  // --- X4C Dedicated READ shelf (driven strictly by BookLedger, zero file moves) ---
 +  struct ReadEntry {
@@ -13432,6 +13754,7 @@ index 7715349..981314f 100644
 +  std::vector<uint8_t> finishedFlags;  // indexed by ordinal (1 = finished)
 +  std::vector<ReadEntry> readEntries;  // sorted by lastReadDay desc, totalMinutes desc
 +  uint16_t activeBookTotal = 0u;
++  bool hasHiddenOrDuplicateBooks = false;
 +  std::string headerShelfTitle;
 +
 +  std::vector<GenreRecord> genreCache;
