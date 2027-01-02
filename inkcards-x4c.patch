@@ -3982,7 +3982,7 @@ new file mode 100644
 index 0000000..15ddd37
 --- /dev/null
 +++ b/src/activities/X4cTheme.h
-@@ -0,0 +1,1866 @@
+@@ -0,0 +1,1885 @@
 +#pragma once
 +
 +#include <BookLedger.h>
@@ -4010,6 +4010,25 @@ index 0000000..15ddd37
 +  bool bg;         // GfxRenderer state for canvas background
 +  uint8_t bgByte;  // clearScreen() fill byte (0x00 = black, 0xFF = white)
 +};
++
++// Volatile RAM-only Demo Mode state for live showcases (never written to SD).
++// Turning Demo Mode OFF (or rebooting) immediately reverts to untouched real SD data.
++struct DemoState {
++  bool active = false;
++  int bookPct = 42;
++  uint32_t userWpm = 225u;
++  uint32_t streakDays = 14u;
++  uint32_t todayMinutes = 45u;
++  uint16_t booksFinished = 7u;
++  uint32_t totalMinutes = 1420u;
++  uint8_t raceMode = 0u;
++  uint8_t themeId = 0u;
++};
++
++inline DemoState& demoState() {
++  static DemoState s;
++  return s;
++}
 +
 +inline Palette makePalette(uint8_t themeId) {
 +  const bool night = (themeId == 1u);
@@ -9808,7 +9827,7 @@ index 2d8d7d5..a6cccc6 100644
          break;
        case HomeMenuItem::LIBRARY:
          onLibraryOpen();
-@@ -376,16 +834,173 @@ void HomeActivity::loop() {
+@@ -376,16 +834,200 @@ void HomeActivity::loop() {
          onOpdsBrowserOpen();
          break;
        case HomeMenuItem::FILE_TRANSFER:
@@ -9905,6 +9924,13 @@ index 2d8d7d5..a6cccc6 100644
 +        return;
 +      }
 +      if (pick == 5) {
++        if (x4c::demoState().active) {
++          x4c::demoState().streakDays += 1u;
++          x4c::demoState().todayMinutes = 0u;
++          quickCmdOpen = false;
++          requestUpdate();
++          return;
++        }
 +        // NEW DAY: offline-proof +1 logical day rollover, preserving streakDays & resetting 60m ring.
 +        if (powerManager.getBatteryPercentage() >= 10u) {
 +          Storage.mkdir("/inkcards");
@@ -9969,8 +9995,12 @@ index 2d8d7d5..a6cccc6 100644
 +        return;
 +      }
 +      // 04 THEME TOGGLE: clean 2-theme flip Night Ink (1) <-> Paper Classic (0)
-+      homeThemeId = (homeThemeId == 1u) ? 0u : 1u;
-+      saveHomeOsSettings(homeThemeId, homeSleepPolarityMode);
++      if (x4c::demoState().active) {
++        x4c::demoState().themeId = (x4c::demoState().themeId == 1u) ? 0u : 1u;
++      } else {
++        homeThemeId = (homeThemeId == 1u) ? 0u : 1u;
++        saveHomeOsSettings(homeThemeId, homeSleepPolarityMode);
++      }
 +      requestUpdate();
 +    }
 +    return;
@@ -9979,11 +10009,27 @@ index 2d8d7d5..a6cccc6 100644
 +    quickCmdSuppressRelease = false;
 +    return;
 +  }
++  // Demo Mode live showcase controls on Home: Side Up / Down step % or WPM in RAM only.
++  if (x4c::demoState().active) {
++    auto& ds = x4c::demoState();
++    if (mappedInput.wasReleased(MappedInputManager::Button::PageForward)) {
++      if (ds.raceMode == 1u) ds.userWpm = (ds.userWpm >= 300u) ? 0u : (ds.userWpm + 25u);
++      else ds.bookPct = (ds.bookPct >= 100) ? 0 : std::min(100, ds.bookPct + 10);
++      requestUpdate();
++      return;
++    }
++    if (mappedInput.wasReleased(MappedInputManager::Button::PageBack)) {
++      if (ds.raceMode == 1u) ds.userWpm = (ds.userWpm < 25u) ? 300u : (ds.userWpm - 25u);
++      else ds.bookPct = (ds.bookPct <= 0) ? 100 : std::max(0, ds.bookPct - 10);
++      requestUpdate();
++      return;
++    }
++  }
 +
    // Cover grid home splits navigation by button group (see below); the flat
    // next/previous cycle is for the classic list home only.
    if (!coverGridUi) {
-@@ -555,66 +1147,258 @@ void HomeActivity::render(RenderLock&&) {
+@@ -555,66 +1147,273 @@ void HomeActivity::render(RenderLock&&) {
      firstRenderDone = true;
      return;
    }
@@ -10019,8 +10065,15 @@ index 2d8d7d5..a6cccc6 100644
 -  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),
 -                                        tr(STR_SETTINGS_TITLE)};
 -  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings};
-+  // X4C OS v10.15 // Final Proportioned HomeActivity: Locked 800px Grid, 92px Ring & Single-Line Footer.
-+  const auto p = x4c::makePalette(homeThemeId);
++  // TaylorOS HomeActivity (uses RAM-only DemoState when Demo Mode is active).
++  const bool demoOn = x4c::demoState().active;
++  const uint8_t effThemeId = demoOn ? x4c::demoState().themeId : homeThemeId;
++  const uint8_t effRaceMode = demoOn ? x4c::demoState().raceMode : homeRaceMode;
++  const uint32_t effStreak = demoOn ? x4c::demoState().streakDays : homeStreakDays;
++  const uint32_t effTodayMin = demoOn ? x4c::demoState().todayMinutes : homeTodayMinutes;
++  const uint16_t effBooksFin = demoOn ? x4c::demoState().booksFinished : homeBooksFinished;
++  const uint32_t effTotalMin = demoOn ? x4c::demoState().totalMinutes : homeTotalMinutes;
++  const auto p = x4c::makePalette(effThemeId);
 +  display.setInverted(false);
 +  renderer.clearScreen(p.bgByte);
  
@@ -10035,7 +10088,9 @@ index 2d8d7d5..a6cccc6 100644
 +  const bool showBattPct =
 +      SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
 +  const std::string pctStr = showBattPct ? (std::to_string(battPct > 100u ? 100u : battPct) + "%") : "";
-+  const std::string streakLbl = homeStreakDays > 0u ? (std::to_string(homeStreakDays) + "D") : "";
++  const std::string streakLbl = demoOn
++                                    ? ("DEMO · " + std::to_string(effStreak) + "D")
++                                    : (effStreak > 0u ? (std::to_string(effStreak) + "D") : std::string());
 +
 +  const int hintH = std::max(42, metrics.buttonHintsHeight);
 +  const int footY = pageHeight - hintH;  // 758 on 800px portrait
@@ -10064,9 +10119,11 @@ index 2d8d7d5..a6cccc6 100644
 +  const int maxCoverW = isPortrait ? 76 : 64;
 +  const int maxCoverH = isPortrait ? 108 : 90;
 +  const bool cardSelected = (!recentBooks.empty() && selectorIndex == 0);
-+  const int heroProg = !recentBooks.empty() && continueReadingProgress >= 0
-+                           ? (continueReadingProgress > 100 ? 100 : continueReadingProgress)
-+                           : 0;
++  const int heroProg = demoOn
++                           ? x4c::demoState().bookPct
++                           : (!recentBooks.empty() && continueReadingProgress >= 0
++                                  ? (continueReadingProgress > 100 ? 100 : continueReadingProgress)
++                                  : 0);
 +  int coverW = maxCoverW;
 +  int coverH = maxCoverH;
 +  const uint8_t heroOmniPart =
@@ -10152,7 +10209,7 @@ index 2d8d7d5..a6cccc6 100644
 +                                                 textMaxW);
 +    renderer.drawText(SMALL_FONT_ID, infoX, nextY, teleMain.c_str(), p.ink, EpdFontFamily::BOLD);
 +    if (isPortrait) {
-+      x4c::drawCircularGoalRing(renderer, ringCx, ringCy, ringR, 4, homeTodayMinutes, goalMin, p, SMALL_FONT_ID);
++      x4c::drawCircularGoalRing(renderer, ringCx, ringCy, ringR, 4, effTodayMin, goalMin, p, SMALL_FONT_ID);
 +    }
 +  } else {
 +    const int titleTop = thumbY + pillH + 10;
@@ -10165,10 +10222,12 @@ index 2d8d7d5..a6cccc6 100644
 +  // 2. FRONT & CENTER: Selected Home Race Scene (y=176..480 on portrait)
 +  const int sceneTop = isPortrait ? 176 : (thumbY + maxCoverH + 6);
 +  const int sceneH = isPortrait ? 304 : 112;
-+  if (homeRaceMode == 1u) {
-+    // Compute actual reading speed in WPM (standard ~250 words per page).
++  if (effRaceMode == 1u) {
++    // Compute actual reading speed in WPM (or temporary Demo Mode showcase WPM).
 +    uint32_t userWpm = 0u;
-+    if (homeTodayMinutes >= 2u && homeTodayPages > 0u) {
++    if (demoOn) {
++      userWpm = x4c::demoState().userWpm;
++    } else if (homeTodayMinutes >= 2u && homeTodayPages > 0u) {
 +      userWpm = (homeTodayPages * 250u) / homeTodayMinutes;
 +    } else if (homeTotalMinutes > 0u && homeTotalPages > 0u) {
 +      userWpm = (homeTotalPages * 250u) / homeTotalMinutes;
@@ -10218,10 +10277,12 @@ index 2d8d7d5..a6cccc6 100644
 +                      EpdFontFamily::REGULAR);
 +  }
 +  if (isPortrait) {
-+    const std::string timeVal = (homeTotalMinutes == 0u)
++    const std::string timeVal = (effTotalMin == 0u)
 +                                    ? std::string("0m")
-+                                    : inkcards::ReadingStats::formatDuration(homeTotalMinutes);
-+    const std::string summary = std::to_string(homeBooksFinished) + " finished  ·  " + timeVal + " read";
++                                    : inkcards::ReadingStats::formatDuration(effTotalMin);
++    const std::string summary = demoOn
++                                    ? ("DEMO · Side Up/Dn adjusts race  ·  " + std::to_string(effBooksFin) + " fin")
++                                    : (std::to_string(effBooksFin) + " finished  ·  " + timeVal + " read");
 +    renderer.drawCenteredText(SMALL_FONT_ID, footY - 34, summary.c_str(), p.ink, EpdFontFamily::REGULAR);
 +  }
 +
@@ -14209,7 +14270,7 @@ index 3ca7e52..34ee87e 100644
  #include "sync/ReadingSessionLog.h"
  #include "util/PluginEvents.h"
  
-@@ -51,8 +61,494 @@ void ReaderActivity::applyInitialOrientation() { ReaderUtils::applyOrientation(r
+@@ -51,8 +61,495 @@ void ReaderActivity::applyInitialOrientation() { ReaderUtils::applyOrientation(r
  
  void ReaderActivity::disableFastInitialRefresh() { pagesUntilFullRefresh = 0; }
  
@@ -14263,6 +14324,7 @@ index 3ca7e52..34ee87e 100644
 +}
 +
 +bool undoLastQuickHighlight() {
++  if (x4c::demoState().active) return false;
 +  const char* readPath = Storage.exists(kHighlightsPath) ? kHighlightsPath
 +                         : (Storage.exists(kHighlightsBak) ? kHighlightsBak : nullptr);
 +  if (s_lastHlEntry.empty() || readPath == nullptr) return false;
@@ -14313,7 +14375,7 @@ index 3ca7e52..34ee87e 100644
 +}
 +
 +bool appendQuickHighlight(const char* title, int pct, uint32_t sessionMins) {
-+  if (powerManager.getBatteryPercentage() < 10u) {
++  if (x4c::demoState().active || powerManager.getBatteryPercentage() < 10u) {
 +    s_hlPillText = "LOW BATT";
 +    s_hlBannerUntilMs = millis() + 2200u;
 +    return false;
@@ -14505,7 +14567,7 @@ index 3ca7e52..34ee87e 100644
 +  s_readSessionPages = 0u;
 +  s_readStartMs = 0u;
 +  if (pages == 0u && seconds < 15u) return 0u;
-+  if (powerManager.getBatteryPercentage() < 10u) return 0u;
++  if (x4c::demoState().active || powerManager.getBatteryPercentage() < 10u) return 0u;
 +
 +  Storage.mkdir("/inkcards");
 +  Storage.mkdir("/inkcards/state");
@@ -15570,18 +15632,18 @@ index 396e177..779ee48 100644
  constexpr const freeink::Icon* SECTION_ICONS[SETTINGS_SECTION_COUNT] = {
      &icon_settings_32, &icon_smartphone_32, &icon_book_open_32, &icon_pointer_32, &icon_library_32, &icon_wifi_32,
  };
-+// Top-level Settings order with Home Race selector:
-+// 01 File Transfer, 02 File Browser, 03 Home Race, 04 Display, 05 Reader, 06 Controls, 07 Library, 08 Connectivity, 09 System
++// Top-level Settings order with Home Race & Demo Mode:
++// 01 File Transfer, 02 File Browser, 03 Home Race, 04 Demo Mode, 05 Display, 06 Reader, 07 Controls, 08 Library, 09 Connectivity, 10 System
 +constexpr const char* kSysLabels[SettingsListActivity::kSystemMenuCount] = {
-+    "File Transfer", "File Browser", "Home Race", "Display",      "Reader",
-+    "Controls",      "Library",      "Connectivity", "System",
++    "File Transfer", "File Browser", "Home Race", "Demo Mode", "Display",
++    "Reader",        "Controls",     "Library",   "Connectivity", "System",
 +};
 +constexpr const char* kSysBadges[SettingsListActivity::kSystemMenuCount] = {
-+    "USB/WIFI", "SD CARD", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
++    "USB/WIFI", "SD CARD", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 +};
 +constexpr SettingsSection kSysSections[SettingsListActivity::kSystemMenuCount] = {
-+    SettingsSection::End,     SettingsSection::End,    SettingsSection::End,
-+    SettingsSection::Display, SettingsSection::Reader, SettingsSection::Controls,
++    SettingsSection::End,     SettingsSection::End,     SettingsSection::End,     SettingsSection::End,
++    SettingsSection::Display, SettingsSection::Reader,  SettingsSection::Controls,
 +    SettingsSection::Library, SettingsSection::Network, SettingsSection::General,
 +};
 +
@@ -15652,7 +15714,7 @@ index 396e177..779ee48 100644
  }  // namespace
  
  SettingsListActivity::SettingsListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-@@ -74,14 +91,35 @@ void SettingsListActivity::buildScreen(UiScreen& screen) {
+@@ -74,14 +91,52 @@ void SettingsListActivity::buildScreen(UiScreen& screen) {
  }
  
  void SettingsListActivity::activateIndex(const int index) {
@@ -15670,19 +15732,36 @@ index 396e177..779ee48 100644
 +    return;
 +  }
 +  if (index == 2) {
-+    const uint8_t cur = loadSysRaceMode();
-+    saveSysRaceMode(static_cast<uint8_t>((cur + 1u) % 2u));
++    if (x4c::demoState().active) {
++      x4c::demoState().raceMode = static_cast<uint8_t>((x4c::demoState().raceMode + 1u) % 2u);
++    } else {
++      const uint8_t cur = loadSysRaceMode();
++      saveSysRaceMode(static_cast<uint8_t>((cur + 1u) % 2u));
++    }
 +    requestUpdate();
 +    return;
 +  }
-+  if (index >= 3 && index < kSystemMenuCount) {
++  if (index == 3) {
++    auto& ds = x4c::demoState();
++    if (!ds.active) {
++      // Initialize temporary showcase snapshot (never touches SD; reverts immediately on OFF).
++      ds = x4c::DemoState{};
++      ds.active = true;
++      ds.raceMode = loadSysRaceMode();
++    } else {
++      ds.active = false;
++    }
++    requestUpdate();
++    return;
++  }
++  if (index >= 4 && index < kSystemMenuCount) {
 +    openSection(kSysSections[index]);
 +  }
  }
  
  void SettingsListActivity::openSection(const SettingsSection section) {
 -  nav.selected = static_cast<int>(section);
-+  for (int i = 3; i < kSystemMenuCount; ++i) {
++  for (int i = 4; i < kSystemMenuCount; ++i) {
 +    if (kSysSections[i] == section) {
 +      nav.selected = i;
 +      break;
@@ -15691,7 +15770,7 @@ index 396e177..779ee48 100644
    auto activity = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, section);
    if (!activity) {
      LOG_ERR("SETTINGS", "OOM: SettingsActivity");
-@@ -98,9 +130,32 @@ void SettingsListActivity::openSection(const SettingsSection section) {
+@@ -98,9 +130,33 @@ void SettingsListActivity::openSection(const SettingsSection section) {
  void SettingsListActivity::onBackButton() { onGoHome(); }
  
  void SettingsListActivity::drawChrome() {
@@ -15715,13 +15794,14 @@ index 396e177..779ee48 100644
 +  const int screenH = renderer.getScreenHeight();
 +  const x4c::Palette p = x4c::makePalette(0u);
 +  drawChrome();
-+  const uint8_t curRaceMode = loadSysRaceMode();
++  const uint8_t curRaceMode = x4c::demoState().active ? x4c::demoState().raceMode : loadSysRaceMode();
 +  const char* raceBadge = (curRaceMode == 1u) ? "200 WPM CARS" : "TORTOISE & HARE";
-+  const int rowH = 58;
++  const char* demoBadge = x4c::demoState().active ? "ON (TEMP)" : "OFF";
++  const int rowH = 54;
 +  int y = x4c::kHeaderH + 8;
 +  for (int i = 0; i < kSystemMenuCount; ++i) {
 +    char idxBuf[4] = {static_cast<char>('0' + ((i + 1) / 10)), static_cast<char>('0' + ((i + 1) % 10)), '\0', '\0'};
-+    const char* badge = (i == 2) ? raceBadge : kSysBadges[i];
++    const char* badge = (i == 2) ? raceBadge : ((i == 3) ? demoBadge : kSysBadges[i]);
 +    x4c::chrome::drawMenuRow(renderer, 0, y, screenW, rowH, idxBuf, kSysLabels[i], nullptr, badge,
 +                             nav.selected == i, p, UI_10_FONT_ID, SMALL_FONT_ID);
 +    y += rowH;
@@ -15746,7 +15826,7 @@ index 783df93..d788a10 100644
 +  void render(RenderLock&&) override;
  
   public:
-+  static constexpr int kSystemMenuCount = 9;
++  static constexpr int kSystemMenuCount = 10;
 +
    explicit SettingsListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                  SettingsSection openSection = SettingsSection::End);

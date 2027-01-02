@@ -1,5 +1,13 @@
 name: Build X4 Classic firmware
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   host-tests:
     runs-on: ubuntu-latest
@@ -31,7 +39,7 @@ jobs:
           PY
           python3 tools/csv2deck.py /tmp/torture.csv -o /tmp/torture.deck --name "Torture"
           python3 tools/csv2deck.py --verify /tmp/torture.deck
-      - name: Extract cores, run cppcheck, strict sanitizer tests, fault injection, and BMP gate
+      - name: Extract cores and run cppcheck, sanitizer tests, fault injection & BMP gate in parallel
         run: |
           mkdir -p /tmp/core_build/inkcards /tmp/core_build/games
           python3 - <<'PY'
@@ -59,78 +67,138 @@ jobs:
                       buf.append(line[1:])
           flush()
           PY
-          cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c++17 \
+          CXXFLAGS="-std=c++17 -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-conversion -Wpedantic -Wnull-dereference -Wdouble-promotion -Wformat=2 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all"
+          export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+          pids=(); names=(); logs=()
+          run_par() {
+            local name="$1"; shift
+            local log="/tmp/ht_${name}.log"
+            ( "$@" ) >"$log" 2>&1 &
+            pids+=("$!"); names+=("$name"); logs+=("$log")
+          }
+          run_par cppcheck cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c++17 \
             --suppress=missingIncludeSystem \
             -I/tmp/core_build/inkcards -I/tmp/core_build/games -Itools/sim \
             /tmp/core_build/inkcards /tmp/core_build/games tools/sim
-          CXXFLAGS="-std=c++17 -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-conversion -Wpedantic -Wnull-dereference -Wdouble-promotion -Wformat=2 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all"
-          export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
-          g++ $CXXFLAGS -I/tmp/core_build/inkcards \
-            /tmp/core_build/inkcards/*.cpp tests/test_inkcards_core.cpp \
-            -o /tmp/test_inkcards_core &
-          p1=$!
-          g++ $CXXFLAGS -I/tmp/core_build/inkcards \
-            /tmp/core_build/inkcards/*.cpp tests/test_storage_faults.cpp \
-            -o /tmp/test_storage_faults &
-          p2=$!
-          g++ $CXXFLAGS -I/tmp/core_build/inkcards \
-            /tmp/core_build/inkcards/*.cpp tests/test_torture_deck.cpp \
-            -o /tmp/test_torture_deck &
-          p3=$!
-          g++ $CXXFLAGS -I/tmp/core_build/games \
-            /tmp/core_build/games/*.cpp tests/test_games_core.cpp \
-            -o /tmp/test_games_core &
-          p4=$!
-          g++ $CXXFLAGS -I/tmp/core_build/inkcards -I/tmp/core_build/games -Itools/sim \
-            /tmp/core_build/inkcards/*.cpp /tmp/core_build/games/*.cpp tools/sim/*.cpp \
-            -o /tmp/x4c_sim &
-          p5=$!
-          wait $p1 $p2 $p3 $p4 $p5
-          /tmp/test_inkcards_core decks/trivia.deck
-          /tmp/test_storage_faults
-          /tmp/test_torture_deck /tmp/torture.deck
-          /tmp/test_games_core
-          /tmp/x4c_sim --deck decks/trivia.deck --out /tmp/sim_out
-          python3 tools/sim/verify_bmps.py /tmp/sim_out
-      - name: Verify sync bridge self-test and manifest integrity
+          run_par core bash -c "g++ $CXXFLAGS -I/tmp/core_build/inkcards /tmp/core_build/inkcards/*.cpp tests/test_inkcards_core.cpp -o /tmp/test_inkcards_core && /tmp/test_inkcards_core decks/trivia.deck"
+          run_par faults bash -c "g++ $CXXFLAGS -I/tmp/core_build/inkcards /tmp/core_build/inkcards/*.cpp tests/test_storage_faults.cpp -o /tmp/test_storage_faults && /tmp/test_storage_faults"
+          run_par torture bash -c "g++ $CXXFLAGS -I/tmp/core_build/inkcards /tmp/core_build/inkcards/*.cpp tests/test_torture_deck.cpp -o /tmp/test_torture_deck && /tmp/test_torture_deck /tmp/torture.deck"
+          run_par games bash -c "g++ $CXXFLAGS -I/tmp/core_build/games /tmp/core_build/games/*.cpp tests/test_games_core.cpp -o /tmp/test_games_core && /tmp/test_games_core"
+          run_par sim bash -c "g++ $CXXFLAGS -I/tmp/core_build/inkcards -I/tmp/core_build/games -Itools/sim /tmp/core_build/inkcards/*.cpp /tmp/core_build/games/*.cpp tools/sim/*.cpp -o /tmp/x4c_sim && /tmp/x4c_sim --deck decks/trivia.deck --out /tmp/sim_out && python3 tools/sim/verify_bmps.py /tmp/sim_out"
+          rc=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "=== PASS ${names[$i]} ==="
+            else
+              echo "=== FAIL ${names[$i]} ===" >&2
+              rc=1
+            fi
+            cat "${logs[$i]}"
+          done
+          exit "$rc"
+      - name: Verify ccache hook, sync bridge self-test and manifest integrity
         run: |
-          python3 -m py_compile tools/sync_x4.py tools/import_art.py
+          python3 -m py_compile scripts/use_ccache.py tools/sync_x4.py tools/import_art.py
+          python3 scripts/use_ccache.py --self-test
           python3 tools/sync_x4.py --self-test
           python3 tools/sync_x4.py --verify
 
-  build:
+  build-x4c:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
-      - name: Fetch CrossPoint and apply InkCards
+      - name: Setup ccache
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ccache
+          mkdir -p /tmp/ccache-bin "$HOME/.ccache"
+          CCACHE_BIN="$(command -v ccache)"
+          for tool in xtensa-esp32s3-elf-gcc xtensa-esp32s3-elf-g++ xtensa-esp32s3-elf-cc xtensa-esp32s3-elf-c++; do
+            ln -sf "$CCACHE_BIN" "/tmp/ccache-bin/$tool"
+          done
+          {
+            echo "X4C_CCACHE_BIN=/tmp/ccache-bin"
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_MAXSIZE=500M"
+            echo "CCACHE_COMPRESS=true"
+            echo "CCACHE_COMPRESSLEVEL=6"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=time_macros,file_macro"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE/cp"
+            echo "CCACHE_NOHASHDIR=true"
+          } >> "$GITHUB_ENV"
+      - name: Fetch CrossPoint and apply TaylorOS patch
         run: |
           git clone --filter=blob:none https://github.com/crosspoint-reader/crosspoint-reader cp
           cd cp
           git checkout a7821a29aa61677a0a768dd84dfc60a0404b74ff
           git submodule update --init --recursive --depth 1 --jobs 4
           git apply ../inkcards-x4c.patch
-      - name: Cache PlatformIO toolchain & incremental build objects
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          ini = Path("platformio.ini")
+          txt = ini.read_text(encoding="utf-8")
+          if "use_ccache.py" not in txt:
+              if re.search(r"^extra_scripts\s*=", txt, re.M):
+                  txt = re.sub(r"^(extra_scripts\s*=.*)$", r"\1\n  post:../scripts/use_ccache.py", txt, count=1, flags=re.M)
+              elif re.search(r"^\[env\]\s*$", txt, re.M):
+                  txt = re.sub(r"^(\[env\]\s*)$", r"\1\nextra_scripts = post:../scripts/use_ccache.py", txt, count=1, flags=re.M)
+              else:
+                  txt += "\n[env]\nextra_scripts = post:../scripts/use_ccache.py\n"
+              ini.write_text(txt, encoding="utf-8")
+          PY
+      - name: Cache PlatformIO venv, packages, and platforms
         uses: actions/cache@v4
         with:
           path: |
-            ~/.platformio
-            cp/.pio/build
-          key: pio-x4c-a7821a2-${{ hashFiles('inkcards-x4c.patch') }}
+            ~/.pio-venv
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-env-v2-${{ runner.os }}-a7821a2
           restore-keys: |
-            pio-x4c-a7821a2-
-      - name: Build and enforce Flash/RAM regression gate
+            pio-env-v2-${{ runner.os }}-
+      - name: Cache libdeps (x4c)
+        uses: actions/cache@v4
+        with:
+          path: cp/.pio/libdeps/x4c
+          key: libdeps-x4c-v1-${{ runner.os }}-a7821a2
+          restore-keys: |
+            libdeps-x4c-v1-${{ runner.os }}-
+      - name: Cache ccache (x4c)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-x4c-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-x4c-${{ runner.os }}-
+      - name: Ensure PlatformIO venv
         run: |
-          pip install -q -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip \
-            "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2"
+          if [ ! -x "$HOME/.pio-venv/bin/pio" ]; then
+            python3 -m venv "$HOME/.pio-venv"
+            "$HOME/.pio-venv/bin/pip" install --no-cache-dir --prefer-binary \
+              https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip \
+              "littlefs-python==0.16.0" "fatfs-ng==0.1.14" "pyyaml==6.0.2"
+          fi
+          echo "$HOME/.pio-venv/bin" >> "$GITHUB_PATH"
+      - name: Build x4c and enforce Flash/RAM regression gate
+        run: |
           set -o pipefail
+          ccache -z
+          t0=$(date +%s)
           cd cp && pio run -e x4c -j $(nproc) 2>&1 | tee /tmp/pio_build.log
-          python3 - <<'PY'
+          t1=$(date +%s)
+          BUILD_SECS=$((t1 - t0))
+          ccache -s | tee /tmp/ccache_stats.log
+          mkdir -p ../firmware_out
+          cp .pio/build/x4c/firmware.bin ../firmware_out/firmware.bin
+          BUILD_SECS="$BUILD_SECS" python3 - <<'PY'
           import hashlib, os, re, sys
           from pathlib import Path
 
           log = Path("/tmp/pio_build.log").read_text(encoding="utf-8", errors="replace")
+          cc_stats = Path("/tmp/ccache_stats.log").read_text(encoding="utf-8", errors="replace")
           ram_m = re.search(r"RAM:\s+\[[^\]]*\]\s+([\d.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)", log)
           flash_m = re.search(r"Flash:\s+\[[^\]]*\]\s+([\d.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)", log)
           if not ram_m or not flash_m:
@@ -143,12 +211,17 @@ jobs:
           fw_bytes = fw.stat().st_size
           fw_sha = hashlib.sha256(fw.read_bytes()).hexdigest()
           sha = os.environ.get("GITHUB_SHA", "unknown")[:12]
+          build_secs = os.environ.get("BUILD_SECS", "?")
+          hit_m = re.search(r"Hits:\s*(\d+)\s*/\s*(\d+)\s*\(([\d.]+)\s*%\)", cc_stats)
+          cc_line = f"{hit_m.group(1)} / {hit_m.group(2)} ({hit_m.group(3)}%)" if hit_m else "warming cache"
 
           summary = [
-              "### X4 Classic (`x4c`) Firmware Receipt",
+              "### TaylorOS (`x4c`) Firmware Receipt",
               "| Metric | Value | Gate |",
               "|---|---|---|",
               f"| Commit | `{sha}` | pinned CrossPoint `a7821a2` |",
+              f"| Compile Time | {build_secs}s | target < 480s |",
+              f"| ccache Hits | {cc_line} | `CCACHE_COMPILERCHECK=content` |",
               f"| RAM | {ram_used:,} / {ram_total:,} B (**{ram_pct:.1f}%**) | <= 85.0% |",
               f"| Flash | {flash_used:,} / {flash_total:,} B (**{flash_pct:.1f}%**) | <= 90.0% |",
               f"| Artifact Size | {fw_bytes:,} B | `firmware.bin` |",
@@ -171,4 +244,85 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: inkcards-x4c-firmware
-          path: cp/.pio/build/x4c/firmware.bin
+          path: firmware_out/firmware.bin
+          if-no-files-found: error
+
+  build-x4c-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Setup ccache
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ccache
+          mkdir -p /tmp/ccache-bin "$HOME/.ccache"
+          CCACHE_BIN="$(command -v ccache)"
+          for tool in xtensa-esp32s3-elf-gcc xtensa-esp32s3-elf-g++ xtensa-esp32s3-elf-cc xtensa-esp32s3-elf-c++; do
+            ln -sf "$CCACHE_BIN" "/tmp/ccache-bin/$tool"
+          done
+          {
+            echo "X4C_CCACHE_BIN=/tmp/ccache-bin"
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_MAXSIZE=500M"
+            echo "CCACHE_COMPRESS=true"
+            echo "CCACHE_COMPRESSLEVEL=6"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=time_macros,file_macro"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE/cp"
+            echo "CCACHE_NOHASHDIR=true"
+          } >> "$GITHUB_ENV"
+      - name: Fetch CrossPoint and apply TaylorOS patch
+        run: |
+          git clone --filter=blob:none https://github.com/crosspoint-reader/crosspoint-reader cp
+          cd cp
+          git checkout a7821a29aa61677a0a768dd84dfc60a0404b74ff
+          git submodule update --init --recursive --depth 1 --jobs 4
+          git apply ../inkcards-x4c.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          ini = Path("platformio.ini")
+          txt = ini.read_text(encoding="utf-8")
+          if "use_ccache.py" not in txt:
+              txt += "\n[env]\nextra_scripts = post:../scripts/use_ccache.py\n"
+              ini.write_text(txt, encoding="utf-8")
+          PY
+      - name: Cache PlatformIO venv, packages, and platforms
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pio-venv
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-env-v2-${{ runner.os }}-a7821a2
+          restore-keys: |
+            pio-env-v2-${{ runner.os }}-
+      - name: Cache libdeps (x4c-gh_release)
+        uses: actions/cache@v4
+        with:
+          path: cp/.pio/libdeps/x4c-gh_release
+          key: libdeps-x4c-release-v1-${{ runner.os }}-a7821a2
+          restore-keys: |
+            libdeps-x4c-release-v1-${{ runner.os }}-
+      - name: Cache ccache (x4c-gh_release)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-x4c-release-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-x4c-release-${{ runner.os }}-
+            ccache-x4c-${{ runner.os }}-
+      - name: Ensure PlatformIO venv
+        run: |
+          if [ ! -x "$HOME/.pio-venv/bin/pio" ]; then
+            python3 -m venv "$HOME/.pio-venv"
+            "$HOME/.pio-venv/bin/pip" install --no-cache-dir --prefer-binary \
+              https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip \
+              "littlefs-python==0.16.0" "fatfs-ng==0.1.14" "pyyaml==6.0.2"
+          fi
+          echo "$HOME/.pio-venv/bin" >> "$GITHUB_PATH"
+      - name: Build x4c-gh_release
+        run: |
+          ccache -z
+          cd cp && pio run -e x4c-gh_release -j $(nproc)
+          ccache -s
