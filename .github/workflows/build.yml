@@ -67,23 +67,29 @@ jobs:
           export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
           g++ $CXXFLAGS -I/tmp/core_build/inkcards \
             /tmp/core_build/inkcards/*.cpp tests/test_inkcards_core.cpp \
-            -o /tmp/test_inkcards_core
-          /tmp/test_inkcards_core decks/trivia.deck
+            -o /tmp/test_inkcards_core &
+          p1=$!
           g++ $CXXFLAGS -I/tmp/core_build/inkcards \
             /tmp/core_build/inkcards/*.cpp tests/test_storage_faults.cpp \
-            -o /tmp/test_storage_faults
-          /tmp/test_storage_faults
+            -o /tmp/test_storage_faults &
+          p2=$!
           g++ $CXXFLAGS -I/tmp/core_build/inkcards \
             /tmp/core_build/inkcards/*.cpp tests/test_torture_deck.cpp \
-            -o /tmp/test_torture_deck
-          /tmp/test_torture_deck /tmp/torture.deck
+            -o /tmp/test_torture_deck &
+          p3=$!
           g++ $CXXFLAGS -I/tmp/core_build/games \
             /tmp/core_build/games/*.cpp tests/test_games_core.cpp \
-            -o /tmp/test_games_core
-          /tmp/test_games_core
+            -o /tmp/test_games_core &
+          p4=$!
           g++ $CXXFLAGS -I/tmp/core_build/inkcards -I/tmp/core_build/games -Itools/sim \
             /tmp/core_build/inkcards/*.cpp /tmp/core_build/games/*.cpp tools/sim/*.cpp \
-            -o /tmp/x4c_sim
+            -o /tmp/x4c_sim &
+          p5=$!
+          wait $p1 $p2 $p3 $p4 $p5
+          /tmp/test_inkcards_core decks/trivia.deck
+          /tmp/test_storage_faults
+          /tmp/test_torture_deck /tmp/torture.deck
+          /tmp/test_games_core
           /tmp/x4c_sim --deck decks/trivia.deck --out /tmp/sim_out
           python3 tools/sim/verify_bmps.py /tmp/sim_out
       - name: Verify sync bridge self-test and manifest integrity
@@ -93,7 +99,6 @@ jobs:
           python3 tools/sync_x4.py --verify
 
   build:
-    needs: host-tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,17 +106,26 @@ jobs:
         with: { python-version: "3.13" }
       - name: Fetch CrossPoint and apply InkCards
         run: |
-          git clone https://github.com/crosspoint-reader/crosspoint-reader cp
+          git clone --filter=blob:none https://github.com/crosspoint-reader/crosspoint-reader cp
           cd cp
           git checkout a7821a29aa61677a0a768dd84dfc60a0404b74ff
-          git submodule update --init --recursive
+          git submodule update --init --recursive --depth 1 --jobs 4
           git apply ../inkcards-x4c.patch
+      - name: Cache PlatformIO toolchain & incremental build objects
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            cp/.pio/build
+          key: pio-x4c-a7821a2-${{ hashFiles('inkcards-x4c.patch') }}
+          restore-keys: |
+            pio-x4c-a7821a2-
       - name: Build and enforce Flash/RAM regression gate
         run: |
-          pip install -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
-          pip install -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2"
+          pip install -q -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip \
+            "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2"
           set -o pipefail
-          cd cp && pio run -e x4c 2>&1 | tee /tmp/pio_build.log
+          cd cp && pio run -e x4c -j $(nproc) 2>&1 | tee /tmp/pio_build.log
           python3 - <<'PY'
           import hashlib, os, re, sys
           from pathlib import Path
