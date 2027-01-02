@@ -1,8 +1,8 @@
-# Xteink X4 Classic — Owner's Guide (X4C OS v11.6)
+# Xteink X4 Classic — Owner's Guide (Taylor X4C v12.0)
 
-Welcome to your **Xteink X4 Classic** running **X4C OS v11.6**. Designed for distraction-free reading, spaced-repetition study, and quiet offline focus, your device pairs a crisp E-Ink screen with tactile physical buttons and weeks of battery life.
+Welcome to your **Xteink X4 Classic** running **Taylor X4C v12.0**. Designed for distraction-free reading, spaced-repetition study, and quiet offline focus, your device pairs a crisp E-Ink screen with tactile physical buttons and weeks of battery life.
 
-> **Read On-Device:** This entire guide is built into your X4 Classic under **06 GAMES → Almanac & Diag → User Manual** (it stays hidden from your Library and never alters your Recent Books or reading stats).
+> **Read On-Device:** This entire guide is built into your X4 Classic under **06 EXTRAS → User Manual** (it stays hidden from your Library and never alters your Recent Books or reading stats).
 
 ---
 
@@ -10,15 +10,15 @@ Welcome to your **Xteink X4 Classic** running **X4C OS v11.6**. Designed for dis
 
 ### Powering On & Boot Screen
 * **Turn On / Wake:** Press and hold the **Power** button until the screen flashes.
-* **Boot Screen:** You will see the woodcut leaf emblem, the **X4C // OS v11.6** title, and your **battery meter** at the bottom center.
+* **Boot Screen:** You will see the woodcut leaf emblem, the **Taylor X4C** title, and your **battery meter** at the bottom center.
 * **Post-Reboot `SET DATE & TIME` Continuity Screen:** After a hard reboot, firmware flash, or full battery drain (when the ESP32-S3 RTC loses continuity), the device prompts once with **`SET DATE & TIME`**, pre-filled from your last known study day (defaulting to `12:00`). Use **Up/Down** (or **Left/Right**) to adjust `YEAR`, `MONTH`, `DAY`, `HOUR`, `MINUTE`, **Select** to advance/confirm, or **SKIP** to continue offline. Normal deep-sleep wakes skip straight to **Home**. You can also adjust the clock anytime in **Settings → Clock → Set Date & Time**.
 * **Safe Mode (Recovery):** If you ever need to bypass custom themes, hold the **Back** button while powering on.
 
 ### Understanding the Battery Indicator
-Your X4 Classic uses a **shrinking-joint battery meter** in both the Boot screen and the top-right status bar:
-* **Full / High Charge:** A long rolled body with a lit tip and rising smoke wisp.
-* **Low Charge (10% or below):** The meter shrinks down to a short stub.
-* **Empty (0%):** The lit tip and smoke disappear.
+Your X4 Classic uses a **clean classic 1-bit battery bar** in both the Boot screen and the top-right status bar:
+* **Full / High Charge:** Solid filled bar extending across the battery frame.
+* **Low Charge (10% or below):** Narrow bar near the left edge.
+* **Empty (0%):** Hollow battery outline.
 * **Automatic Low-Battery Save Protection:** Below **10% battery**, the device automatically pauses background progress and settings writes to protect your reading history, flashcards, and game saves from corruption. Plug in a USB-C cable to charge before continuing.
 
 ### Loading Your First Books (USB Drive Mode)
@@ -53,8 +53,8 @@ Your X4 Classic has **four front buttons** along the bottom bezel, **two side pa
 Your Home screen is organized into four clean zones:
 
 1. **Top Status Bar:**
-   * **Left:** `X4C // OS` branding.
-   * **Right:** Your **reading streak** badge (e.g., `5D` once you have an active daily streak), your **battery percentage**, and the **shrinking-joint battery glyph**.
+   * **Left:** `TAYLOR // X4C` branding.
+   * **Right:** Your **reading streak** badge (e.g., `5D` once you have an active daily streak), your **battery percentage**, and the **classic 1-bit battery glyph**.
 2. **Active Book Card (Hero):**
    * Displays your current book's cover, **RESUME** badge, title, author, and a bottom readout showing **completion %** and **total time spent in this book** (e.g., `42% · 1h 12m`).
    * **60m Daily Goal Ring:** Positioned on the right side of the hero card, the circular ring fills clockwise toward your daily **60-minute** reading target and displays a checkmark once met.
@@ -65,7 +65,7 @@ Your Home screen is organized into four clean zones:
    * `03 TRANSFER` — Connect via USB Drive, Wi-Fi, Calibre, or Web transfer.
    * `04 SETTINGS` — Display, Reader, Controls, Clock, Fonts, and System preferences.
    * `05 INKCARDS` — Spaced-repetition flashcards, quizzes, exams, and 30-day stats.
-   * `06 GAMES` — Offline arcade games, Chill Tools, Almanac, Notes, and Diagnostics.
+   * `06 EXTRAS` — Sudoku, Minesweeper, literary Daily Quotes, Reference Sheets, Sleep Screens, Diagnostics & Theme, and this User Manual.
    *(If Plugins or OPDS servers are enabled, an extra tile appears in the grid.)*
 4. **Bottom Split Band:**
    * **Left (`ALL-TIME` Ledger):** Shows your lifetime **BOOKS** finished, **PAGES** turned, **TIME** read, and **BEST STREAK**.
@@ -75,8 +75,8 @@ Your Home screen is organized into four clean zones:
 Hold **Select** on the Home screen to open the **Quick Command** menu with 8 instant shortcuts:
 1. **SLEEP NOW** — Put the device to sleep immediately.
 2. **INKCARDS** — Jump straight to your flashcard decks.
-3. **GAMES / TOOLS** — Open the Games & Tools hub.
-4. **THEME TOGGLE** — Switch between **Night Ink** (white text on black) and **Paper Classic** (black text on white).
+3. **EXTRAS** — Open the Extras menu (Sudoku, Minesweeper, Daily Quotes, Reference Sheets, Sleep Screens, Diagnostics, User Manual).
+4. **THEME TOGGLE** — Switch between **Paper Classic** (default, black text on white) and **Night Ink** (white text on black).
 5. **READ HUB** — Open the dedicated Reading Hub (progress-sorted shelf, highlights viewer, quick capture).
 6. **STATS 30D** — Jump directly to your 30-day reading & study statistics.
 7. **NEW DAY (+1)** — Manually advance your logical reading day by 1 day (useful when traveling or reading completely offline without Wi-Fi clock sync).
@@ -123,8 +123,8 @@ Use the Left/Right or Up/Down buttons to highlight the top tab bar and switch be
 * In **Night Ink**, pages render as crisp white text on a true black background, while embedded book covers and illustrations automatically preserve their **normal polarity** so artwork and photos never look like photo negatives.
 
 ### Focus Mode, Quick Highlights & Session Summary
-* **Reading Timer Pill:** By default, a small pill in the top-right corner shows your current session time (e.g., `12m`). Once you have read at least 3 pages and 1 minute, it also estimates your remaining time in the book (e.g., `12m | ~2h 10m`).
-* **Focus Mode:** Hold **Select** while reading to hide the timer pill (`FOCUS ON` / `FOCUS OFF`) for a completely clean page.
+* **Focus Mode (ON by default):** The top-right reading timer pill starts hidden for a clean, distraction-free page. Hold **Select** while reading to toggle Focus Mode (`FOCUS OFF` / `FOCUS ON`).
+* **Reading Timer Pill (when Focus Mode is OFF):** Shows your current session time (e.g., `12m`) and, after 3 pages and 1 minute, your estimated remaining time in the book (e.g., `12m | ~2h 10m`).
 * **Quick Highlight:** Hold **Left** (`0.9s`) while reading to append a timestamped entry for your current book and page percentage to `/sync/highlights.md` (`SAVED`). Hold **Left** again within 4 seconds to undo (`HL UNDONE`).
 * **Automatic Session Tracking:** When you exit a book or put the device to sleep after reading for **2 minutes or more**, a **Session Complete** card briefly summarizes your `+Xm` read, active streak, weekly/monthly/yearly totals, and daily goal progress.
 
@@ -159,39 +159,23 @@ Copy `.deck` files into **`/inkcards/`** or **`/inkcards/decks/`** on your SD ca
 
 ---
 
-## 8. Games, Chill Tools & Almanac
+## 8. Extras (06 EXTRAS)
 
-Open **06 GAMES** to access offline games and study utilities.
+Open **06 EXTRAS** from the Home screen for a streamlined set of quiet games, reading tools, and system utilities:
 
-### Included Games
-* **Sudoku (Easy & Medium):**
-  * **Buttons:** `Right` (1), `Down` (2), `Num+` (3), `Clear` (4).
-  * **Side Up:** Save & exit to Hub. **Side Down:** Start a new puzzle.
-* **2048:**
-  * **Buttons:** Slide `Left` (1), `Up` (2), `Down` (3), `Right` (4).
-  * **Side Up:** Save & exit to Hub. **Side Down:** New game.
-* **Minesweeper (9×9):**
-  * **Buttons:** `Right` (1), `Down` (2), `Open` (3), `Flag` (4).
-  * **Side Up:** Exit to Hub. **Side Down:** New board.
-* **Chess Puzzles:**
-  * **Buttons:** `Right` (1), `Down` (2), `Pick/Go` (3), `Next` (4).
-  * **Side Up:** Exit to Hub. **Side Down:** Next puzzle.
-* **High Scores:** View your best 2048 score, Sudoku solves, Minesweeper clears, and Chess mates.
+1. **Sudoku (Easy & Medium):**
+   * **Buttons:** `Right` (1), `Down` (2), `Num+` (3), `Clear` (4).
+   * **Side Up:** Save & exit to Extras. **Side Down:** Start a new puzzle.
+2. **Minesweeper (9×9):**
+   * **Buttons:** `Right` (1), `Down` (2), `Open` (3), `Flag` (4).
+   * **Side Up:** Exit to Extras. **Side Down:** New board.
+3. **Daily Quotes:** Browse 24 curated literary and cozy focus quotes (`Rand`, `Prev`, `Next`).
+4. **Reference Sheets:** View all 4 landscape reference plates (`Macro Formulas`, `Algebra Identities`, `Logic & Biases`, `Field & NATO`) from `/refsheets/ref1.bin`–`ref4.bin`. Automatically inverts in **Night Ink**.
+5. **Sleep Screens:** Preview all **12 built-in sleep plates** and pin your favorite. Press **Side Down** to switch to the **Sleep Screen Manager** list where you can toggle individual plates `ON`/`OFF` or `PIN`. *(Custom `.bmp` images placed in `/screensavers/` override the built-in plates.)*
+6. **Diagnostics & Theme:** Check SD card asset health (`Slots: X/12`, `Ref: X/4`), free space, battery, refresh counters, run a CRC32 SD write/read self-test, switch between **Paper Classic** and **Night Ink**, or trigger a full-refresh ghosting scrub.
+7. **User Manual:** Opens this owner's guide directly inside the reader (hidden from your Library and reading stats).
 
-### Chill Tools (Press Side Down from Games Hub, or select "Chill Tools")
-* **Pomodoro Focus Timer:** Switch between `25/5` and `50/10` focus/break intervals (`Start`/`Pause`, `Reset`, `25/5` or `50/10`).
-* **Dice & Coin Lab:** Roll `Coin`, `D6`, `D20`, or `2D6`.
-* **Breathing Pacer:** Guided `4-7-8` or `Box (4-4-4-4)` breathing box animation.
-* **Daily Chill Quote:** Browse 24 offline focus quotes (`Rand`, `Prev`, `Next`).
-* **Sleep Screen Gallery & Manager:** Preview all **12 built-in sleep plates**, toggle individual plates `ON`/`OFF`, or **Pin** your favorite plate. *(Custom `.bmp` images placed in `/screensavers/` override the built-in plates.)*
-
-### Almanac & Diagnostics (Select "Almanac & Diag" from Games Hub)
-* **Reference Sheets:** View built-in reference plates (`/refsheets/ref1.bin`, `ref2.bin`).
-* **Field Notes (`/notes`):** Read `.txt` or `.md` notes stored in `/notes/` (press **Side Down** to toggle larger text).
-* **Daily Checklist:** Interactive 5-item study checklist.
-* **Pocket Writer:** Browse 10 creative writing prompts.
-* **Quick Capture Inbox:** Log quick timestamped tags (`NOTE`, `IDEA`, `QUOTE`, `TASK`) to `/sync/inbox_notes.txt`.
-* **Diagnostics & Theme:** Check SD card asset health, free space, battery, and switch themes.
+> **Tip:** Press **Home → Hold Select → READ HUB** for your progress-sorted shelf, highlights viewer (`/sync/highlights.md`), and **Quick Capture Inbox** (`/sync/inbox_notes.txt`).
 
 ---
 
@@ -220,7 +204,7 @@ Open **04 SETTINGS** to configure:
 | `/Fonts/` | Place custom `.xtf` font files here. |
 | `/inkcards/` & `/inkcards/decks/` | Place `.deck` flashcard files here. |
 | `/screensavers/` | Optional custom `.bmp` sleep screens (overrides the 12 built-in plates). |
-| `/notes/` | Plain-text `.txt` or `.md` files readable in Almanac → Field Notes. |
-| `/refsheets/` | Reference sheet plates (`ref1.bin`, `ref2.bin`). |
+| `/notes/` | Plain-text `.txt` or `.md` files optional SD notes directory. |
+| `/refsheets/` | Reference sheet plates (`ref1.bin`–`ref4.bin`). |
 | `/sync/highlights.md` | Quick highlights saved while reading. |
 | `/sync/inbox_notes.txt` | Quick Capture tags logged from Almanac / Read Hub. |

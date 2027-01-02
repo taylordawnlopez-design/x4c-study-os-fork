@@ -4,7 +4,7 @@ All heavy `800×480` 1-bit monochrome plates live on the microSD card (zero embe
 
 ## Sleep Screens (`/screensavers/` — Main 10-Slot Rotation)
 
-| File | Plate | Dark Ground (`Night Ink` / `Retro`) | Light Ground (`Paper Classic`) |
+| File | Plate | Dark Ground (`Night Ink`) | Light Ground (`Paper Classic` default) |
 |---|---|---|---|
 | `slot1.bin` | Pine Squirrel | `/screensavers/slot1.bin` | `/screensavers/light/slot1.bin` |
 | `slot2.bin` | Sonoran Nights | `/screensavers/slot2.bin` | `/screensavers/light/slot2.bin` |
@@ -18,7 +18,7 @@ All heavy `800×480` 1-bit monochrome plates live on the microSD card (zero embe
 | `slot10.bin` | Hourglass Flora | `/screensavers/slot10.bin` | `/screensavers/light/slot10.bin` |
 
 ### Theme Routing Behavior
-- **`Paper Classic` (`themeId == 0`) & `Retro Terminal` (`themeId == 2`):** Loads `/screensavers/light/slot{N}.bin` first; falls back cleanly to `/screensavers/slot{N}.bin` if missing.
+- **`Paper Classic` (`themeId == 0`, default):** Loads `/screensavers/light/slot{N}.bin` first; falls back cleanly to `/screensavers/slot{N}.bin` if missing.
 - **`Night Ink` (`themeId == 1`):** Loads `/screensavers/slot{N}.bin` (dark ground, white ink).
 
 ### Copy Steps for Your microSD Card (`D:\`)
@@ -37,6 +37,8 @@ python tools/import_art.py --slots 7,8 --light --contact
 ## Reference Sheets (`/refsheets/`)
 - `ref1.bin` — Macroeconomics Formulas (`800×480` landscape, auto-inverts under `Night Ink`)
 - `ref2.bin` — College Algebra Identities (`800×480` landscape, auto-inverts under `Night Ink`)
+- `ref3.bin` — Logic & Biases (`800×480` landscape, auto-inverts under `Night Ink`)
+- `ref4.bin` — Field & NATO (`800×480` landscape, auto-inverts under `Night Ink`)
 
 ## Extra SD Fonts (`/Fonts/`)
 Place additional `.xtf` e-ink font packs directly in `D:\Fonts\` (FAT32 case-insensitive; CrossPoint's `SdCardFontSystem` loads them on demand with safe fallback to the built-in Flash font if missing). See `dist/sd_assets/fonts/README.md` for details.

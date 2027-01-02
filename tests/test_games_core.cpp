@@ -248,7 +248,7 @@ void testChessAndHighScores() {
     games::HighScoreData fresh;
     assert(!fresh.deserialize(bad.data(), bad.size()));
     assert(fresh.sleepMask == 0x0FFFu && fresh.refreshCadenceIdx == 0u && fresh.pinnedSleep == 0xFFu &&
-           fresh.themeId == 1u && fresh.sleepPolarityMode == 0u);
+           fresh.themeId == 0u && fresh.sleepPolarityMode == 0u);
   }
   const size_t badSizes[4] = {0u, 4u, 28u, games::HighScoreData::kTotalSize - 1u};
   for (size_t sz : badSizes) {

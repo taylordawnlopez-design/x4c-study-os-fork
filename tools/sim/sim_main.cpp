@@ -32,9 +32,9 @@ std::vector<uint8_t> readFile(const std::string& path) {
 
 void renderHome(sim::SimDisplay& d, int selected) {
   d.clear(true);
-  d.drawStatusBar("X4C Study OS  |  CrossPoint", "BAT 92%  12:34");
+  d.drawStatusBar("Taylor X4C  |  CrossPoint", "BAT 92%  12:34");
   d.drawText(36, 54, "Home", 3, true);
-  const char* items[6] = {"Library", "File Browser", "File Transfer", "Settings", "InkCards", "Games"};
+  const char* items[6] = {"Library", "File Browser", "File Transfer", "Settings", "InkCards", "Extras"};
   int y = 108;
   for (int i = 0; i < 6; ++i) {
     if (i == selected) {
