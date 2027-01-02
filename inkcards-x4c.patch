@@ -624,7 +624,7 @@ index 0000000..b646f2b
 +  uint32_t minesWon = 0u;
 +  uint32_t chessSolved = 0u;
 +  uint32_t maxInkStreak = 0u;
-+  uint8_t themeId = 1u;         // 0=Paper Classic, 1=Night Ink (default)
++  uint8_t themeId = 0u;         // 0=Paper Classic (default), 1=Night Ink
 +  uint16_t sleepMask = 0x0FFFu;  // 12-bit enable mask for sleep slots 1..12 ([25]=0..7, ~[27]b5..6=8..9, ~[24]b3..4=10..11)
 +  uint8_t pinnedSleep = 0xFFu;   // 0xFF = rotate enabled slots, 0..11 = pinned
 +  uint8_t sleepPolarityMode = 0u;  // bits 0..1 of [27]: 0=AUTO, 1=DARK, 2=LIGHT, 3=PIN
@@ -3978,7 +3978,7 @@ new file mode 100644
 index 0000000..15ddd37
 --- /dev/null
 +++ b/src/activities/X4cTheme.h
-@@ -0,0 +1,1343 @@
+@@ -0,0 +1,1442 @@
 +#pragma once
 +
 +#include <BookLedger.h>
@@ -3998,8 +3998,8 @@ index 0000000..15ddd37
 +constexpr int kHeaderH = 44;
 +
 +// Unified 2-theme palette derived from persisted themeId:
-+//   0 = Paper Classic (black ink on white paper)
-+//   1 = Night Ink     (white ink on true #000000 black bezel — default)
++//   0 = Paper Classic (black ink on white paper — default)
++//   1 = Night Ink     (white ink on true #000000 black bezel)
 +struct Palette {
 +  bool night;
 +  bool ink;        // GfxRenderer state for foreground ink
@@ -4091,7 +4091,106 @@ index 0000000..15ddd37
 +
 +// Procedural shrinking-joint battery meter (~36px max width x 10px height, zero Flash arrays).
 +// Fixed 7px hatched crutch left -> cone body scales linearly with % -> ember + wisp right (omitted at 0%).
++// Minimalist crescent & tiny star divider for Boot / Home typography.
++inline void drawAstroDivider(const GfxRenderer& r, int cx, int cy, bool ink, bool bg) {
++  // Subtle flanking hairlines
++  r.fillRect(cx - 76, cy, 50, 1, ink);
++  r.fillRect(cx + 26, cy, 50, 1, ink);
++  // Small geometric crescent moon centered
++  for (int dy = -6; dy <= 6; ++dy) {
++    for (int dx = -6; dx <= 6; ++dx) {
++      if (dx * dx + dy * dy <= 36) r.fillRect(cx + dx, cy + dy, 1, 1, ink);
++    }
++  }
++  for (int dy = -5; dy <= 5; ++dy) {
++    for (int dx = -5; dx <= 5; ++dx) {
++      if (dx * dx + dy * dy <= 25) r.fillRect(cx + 3 + dx, cy - 1 + dy, 1, 1, bg);
++    }
++  }
++  // Tiny diamond star to the right of the crescent
++  r.fillRect(cx + 9, cy - 3, 1, 3, ink);
++  r.fillRect(cx + 8, cy - 2, 3, 1, ink);
++}
++
++// Aesop's Tortoise & Hare 1-bit race progress bar:
++//   - Tortoise always sits at the actual reading progress (0..100%).
++//   - Hare sprints ahead early and stops to nap at ~30% (with tiny "z z" marks)
++//     so the tortoise steadily passes it toward the finish flag at 100%.
++inline void drawTortoiseAndHareBar(const GfxRenderer& r, int x, int y, int w, int progressPct,
++                                   bool ink, bool bg) {
++  if (w < 60) return;
++  const int pct = std::max(0, std::min(100, progressPct));
++  const int trackX = x + 10;
++  const int trackW = w - 28;  // leaves room for finish flag at right end
++  const int trackY = y + 26;  // ground line
++
++  // Clean minimal track: thin ground line + filled portion up to tortoise %
++  r.fillRect(trackX, trackY, trackW, 1, ink);
++  const int tortX = trackX + (trackW * pct) / 100;
++  if (pct > 0) {
++    r.fillRect(trackX, trackY - 1, std::max(2, tortX - trackX), 3, ink);
++  }
++
++  // Tiny start tick & finish flag at 100%
++  r.fillRect(trackX, trackY - 4, 1, 7, ink);
++  const int flagX = trackX + trackW;
++  r.fillRect(flagX, trackY - 16, 2, 19, ink);
++  r.fillRect(flagX + 2, trackY - 16, 10, 7, ink);
++  r.fillRect(flagX + 4, trackY - 14, 3, 3, bg);  // subtle checkered notch
++  r.fillRect(flagX + 7, trackY - 11, 3, 2, bg);
++
++  // Hare position: sprints ahead until ~30%, then naps at 30% for the rest of the race.
++  const bool hareNapping = (pct >= 30);
++  const int harePct = hareNapping ? 30 : std::min(30, pct + 14);
++  const int hareX = trackX + (trackW * harePct) / 100;
++
++  // Draw Hare (clear small backing so it stays crisp over the track if close)
++  if (hareNapping) {
++    // Curled sleeping hare at 30%
++    r.fillRect(hareX - 7, trackY - 6, 14, 6, bg);
++    r.fillRect(hareX - 6, trackY - 4, 11, 4, ink);      // curled body
++    r.fillRect(hareX - 4, trackY - 6, 7, 2, ink);       // rounded back
++    r.fillRect(hareX + 4, trackY - 5, 4, 4, ink);       // tucked head
++    r.fillRect(hareX + 2, trackY - 8, 5, 2, ink);       // folded ears flat
++    r.fillRect(hareX - 8, trackY - 3, 2, 2, ink);       // fluffy tail
++    // Subtle "z" sleep ticks above
++    r.fillRect(hareX + 6, trackY - 13, 3, 1, ink);
++    r.fillRect(hareX + 7, trackY - 12, 1, 1, ink);
++    r.fillRect(hareX + 6, trackY - 11, 3, 1, ink);
++    r.fillRect(hareX + 10, trackY - 18, 4, 1, ink);
++    r.fillRect(hareX + 12, trackY - 17, 1, 1, ink);
++    r.fillRect(hareX + 11, trackY - 16, 1, 1, ink);
++    r.fillRect(hareX + 10, trackY - 15, 4, 1, ink);
++  } else {
++    // Running hare with tall upright ears
++    r.fillRect(hareX - 7, trackY - 14, 15, 14, bg);
++    r.fillRect(hareX - 5, trackY - 7, 9, 4, ink);       // sleek body
++    r.fillRect(hareX + 3, trackY - 10, 4, 4, ink);      // head
++    r.fillRect(hareX + 2, trackY - 16, 2, 6, ink);      // ear 1
++    r.fillRect(hareX + 5, trackY - 15, 1, 5, ink);      // ear 2
++    r.fillRect(hareX - 7, trackY - 6, 2, 2, ink);       // tail
++    r.fillRect(hareX - 5, trackY - 3, 2, 3, ink);       // rear stride leg
++    r.fillRect(hareX + 4, trackY - 3, 2, 3, ink);       // front stride leg
++  }
++
++  // Draw Tortoise at exact progressPct (drawn after hare so tortoise visibly leads when passing!)
++  r.fillRect(tortX - 8, trackY - 10, 17, 10, bg);
++  r.fillRect(tortX - 6, trackY - 6, 10, 4, ink);        // shell base
++  r.fillRect(tortX - 5, trackY - 8, 8, 2, ink);         // shell dome
++  r.fillRect(tortX - 3, trackY - 9, 4, 1, ink);         // shell crown
++  r.fillRect(tortX - 2, trackY - 6, 1, 2, bg);          // tiny shell notch
++  r.fillRect(tortX + 1, trackY - 6, 1, 2, bg);          // tiny shell notch
++  r.fillRect(tortX + 4, trackY - 5, 4, 3, ink);         // little head peeking forward
++  r.fillRect(tortX - 5, trackY - 2, 2, 2, ink);         // back foot
++  r.fillRect(tortX + 1, trackY - 2, 2, 2, ink);         // front foot
++}
++
++// Minimalist battery readout: percentage text only (no joint glyph).
 +inline void drawBatteryGlyph(const GfxRenderer& r, int x, int y, uint16_t pct, bool ink) {
++  (void)r; (void)x; (void)y; (void)pct; (void)ink;
++  return;
++}
++inline void drawBatteryGlyph_unused(const GfxRenderer& r, int x, int y, uint16_t pct, bool ink) {
 +  const bool bg = !ink;
 +  const int cy = y + 6;
 +  const uint16_t clamped = pct > 100u ? 100u : pct;
@@ -4135,6 +4234,10 @@ index 0000000..15ddd37
 +//   Center: tapered rolled body scaling linearly leftward with charge % ->
 +//   Left: ash gap + lit ember tip + rising 1-bit stippled smoke wisps (omitted at 0%).
 +inline void drawHeroBatteryGlyph(const GfxRenderer& r, int cx, int cy, uint16_t pct, bool ink) {
++  (void)r; (void)cx; (void)cy; (void)pct; (void)ink;
++  return;
++}
++inline void drawHeroBatteryGlyph_unused(const GfxRenderer& r, int cx, int cy, uint16_t pct, bool ink) {
 +  const bool bg = !ink;
 +  const uint16_t clamped = pct > 100u ? 100u : pct;
 +  constexpr int kTotalMaxW = 176;
@@ -4804,11 +4907,7 @@ index 0000000..15ddd37
 +    r.drawText(fontSmall, rx, smallY, rightText, p.ink, EpdFontFamily::REGULAR);
 +    rx -= 6;
 +  }
-+  if (showBattery) {
-+    rx -= 36;
-+    drawBatteryGlyph(r, rx, std::max(2, (barBottom - 13) / 2) + 2, battPct, p.ink);
-+    rx -= 8;
-+  }
++  (void)showBattery; (void)battPct;  // Minimalist: percentage text only (no battery glyph).
 +  char clkBuf[10];
 +  const char* clkStr = nullptr;
 +  if (clockOverride && clockOverride[0] != '\0') {
@@ -4829,7 +4928,7 @@ index 0000000..15ddd37
 +      r.drawText(fontSmall, rx, smallY, clkStr, p.ink, EpdFontFamily::REGULAR);
 +    }
 +  }
-+  r.fillRect(0, barBottom, width, 2, p.ink);
++  r.fillRect(0, barBottom, width, 1, p.ink);
 +}
 +
 +// Flat, borderless Swiss-brutalist Home footer rail: single 2px top rule + dot-separated actions.
@@ -5326,7 +5425,7 @@ diff --git a/src/activities/boot_sleep/BootActivity.cpp b/src/activities/boot_sl
 index 9e59ed5..5b350b2 100644
 --- a/src/activities/boot_sleep/BootActivity.cpp
 +++ b/src/activities/boot_sleep/BootActivity.cpp
-@@ -1,21 +1,132 @@
+@@ -1,21 +1,125 @@
  #include "BootActivity.h"
  
  #include <GfxRenderer.h>
@@ -5353,8 +5452,8 @@ index 9e59ed5..5b350b2 100644
 +}
 +
 +uint8_t loadBootThemeId() {
-+  // Default to Night Ink (1u) if SD/config isn't ready or valid yet.
-+  uint8_t themeId = 1u;
++  // Default to Paper Classic (0u) if SD/config isn't ready or valid yet.
++  uint8_t themeId = 0u;
 +  const char* const kPaths[2] = {"/games/highscores.sav", "/games/highscores.sav.bak"};
 +  for (const char* path : kPaths) {
 +    HalFile hf;
@@ -5436,30 +5535,23 @@ index 9e59ed5..5b350b2 100644
 +
 +  renderer.clearScreen(p.bgByte);
 +
-+  // 1. Centered 224x284px (7,952 B) SD-streamed woodcut leaf (gracefully skipped if SD unavailable).
-+  const char* leafPath = p.night ? "/screensavers/home_leaf.bin" : "/screensavers/light/home_leaf.bin";
-+  const int leafX = (w - 224) / 2;  // 128 on 480px panel
-+  const int leafY = (h >= 720) ? 136 : std::max(16, (h - 284) / 5);
-+  streamBootLeafBin(renderer, leafPath, leafX, leafY, p.ink, p.night);
-+
-+  // 2. Title & divider stack (pure 1-bit Swiss-brutalist typography).
-+  const int titleY = (h >= 720) ? 476 : (leafY + 300);
-+  const int ruleY = titleY + 60;
-+  const int subY = titleY + 88;
-+  renderer.drawCenteredText(UI_12_FONT_ID, titleY, safeMode ? "X4C // SAFE MODE" : "X4C // OS", p.ink,
++  // 1. Quiet Literary Boot Screen: pure typography + subtle crescent-star divider.
++  (void)streamBootLeafBin;
++  const int titleY = (h >= 720) ? 310 : (h / 2 - 48);
++  const int divY = titleY + 58;
++  const int subY = titleY + 86;
++  renderer.drawCenteredText(UI_12_FONT_ID, titleY, safeMode ? "Safe Mode" : "Taylor's Reader", p.ink,
 +                            EpdFontFamily::BOLD);
-+  const int ruleW = std::min(300, w - 80);
-+  renderer.fillRect(cx - ruleW / 2, ruleY, ruleW, 2, p.ink);
++  x4c::drawAstroDivider(renderer, cx, divY, p.ink, p.bg);
 +  renderer.drawCenteredText(UI_10_FONT_ID, subY,
-+                            safeMode ? "RECOVERY ACTIVE // THEMES BYPASSED" : "v12.16 // FIRMWARE BOOT", p.ink,
++                            safeMode ? "Recovery active" : "Welcome Back Taylor", p.ink,
 +                            EpdFontFamily::REGULAR);
 +
-+  // 3. Hero shrinking-joint battery meter centered near bottom (y ~= 672..724 on 800px panel).
++  // 2. Minimalist battery percentage near bottom (no glyph).
 +  const uint16_t battPct = powerManager.getBatteryPercentage();
-+  const int jointCy = (h >= 720) ? 706 : (h - 68);
-+  x4c::drawHeroBatteryGlyph(renderer, cx, jointCy, battPct, p.ink);
++  const int battY = (h >= 720) ? 710 : (h - 44);
 +  const std::string pctLbl = std::to_string(battPct > 100u ? 100u : battPct) + "%";
-+  renderer.drawCenteredText(SMALL_FONT_ID, jointCy + 28, pctLbl.c_str(), p.ink, EpdFontFamily::REGULAR);
++  renderer.drawCenteredText(SMALL_FONT_ID, battY, pctLbl.c_str(), p.ink, EpdFontFamily::REGULAR);
  
 -  renderer.clearScreen();
 -  renderer.drawImage(Logo120, (pageWidth - 120) / 2, (pageHeight - 120) / 2, 120, 120);
@@ -8757,7 +8849,7 @@ index 2d8d7d5..a6cccc6 100644
  #include <vector>
  
  #include "CrossPointSettings.h"
-@@ -25,18 +33,330 @@
+@@ -25,18 +33,332 @@
  #include "MappedInputManager.h"
  #include "OpdsServerStore.h"
  #include "RecentBooksStore.h"
@@ -9085,7 +9177,9 @@ index 2d8d7d5..a6cccc6 100644
    if (slotItem() != HomeMenuItem::NONE) {
      count++;
    }
-+  if (!coverGridUi) count += 2;  // InkCards + Read Hub
++  if (!coverGridUi) {
++    return 4 + static_cast<int>(recentBooks.size());  // Library, InkCards, Settings, Extras
++  }
    return count;
  }
  
@@ -9242,8 +9336,18 @@ index 2d8d7d5..a6cccc6 100644
    const int menuCount = getMenuItemCount();
    const auto& metrics = UITheme::getInstance().getMetrics();
  
-@@ -364,7 +821,8 @@ void HomeActivity::loop() {
+@@ -364,7 +821,18 @@ void HomeActivity::loop() {
      const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
++    if (!coverGridUi) {
++      if (menuIndex == 0) onLibraryOpen();
++      else if (menuIndex == 1) activityManager.goToInkCards();
++      else if (menuIndex == 2) onSettingsOpen();
++      else if (menuIndex == 3) {
++        GamesActivity::openReadHubNext();
++        activityManager.goToGames();
++      }
++      return;
++    }
      switch (indexToMenuItem(menuIndex, slotItem())) {
        case HomeMenuItem::FILE_BROWSER:
 -        onFileBrowserOpen();
@@ -9404,7 +9508,7 @@ index 2d8d7d5..a6cccc6 100644
    // Cover grid home splits navigation by button group (see below); the flat
    // next/previous cycle is for the classic list home only.
    if (!coverGridUi) {
-@@ -555,66 +1147,293 @@ void HomeActivity::render(RenderLock&&) {
+@@ -555,66 +1147,236 @@ void HomeActivity::render(RenderLock&&) {
      firstRenderDone = true;
      return;
    }
@@ -9470,7 +9574,7 @@ index 2d8d7d5..a6cccc6 100644
 +      lastRenderedClockMinute = clk.tm_hour * 60 + clk.tm_min;
 +    }
    }
-+  x4c::drawHomeStatusBar(renderer, pageWidth, headerBottom, "X4C", "// OS",
++  x4c::drawHomeStatusBar(renderer, pageWidth, headerBottom, "Taylor's Reader", "",
 +                         streakLbl.empty() ? nullptr : streakLbl.c_str(), pctStr.c_str(), true, battPct, p,
 +                         UI_10_FONT_ID, SMALL_FONT_ID, sidePad, hasHomeClock ? homeClockBuf : nullptr);
  
@@ -9605,107 +9709,50 @@ index 2d8d7d5..a6cccc6 100644
 +  }
  
 -  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
-+  // Full-width Progress Bar (x=20..460, y=268, h=8)
-+  renderer.drawRect(sidePad, barY, innerW, 8, 1, p.ink);
-+  if (heroProg > 0) {
-+    const int maxFillW = innerW - 4;
-+    const int fillW = std::max(4, (maxFillW * heroProg) / 100);
-+    renderer.fillRect(sidePad + 2, barY + 2, std::min(maxFillW, fillW), 4, p.ink);
-+  }
-+  // 2px full-width section rule at y=290
-+  const int heroRuleY = isPortrait ? 290 : (barY + 16);
-+  renderer.fillRect(0, heroRuleY, pageWidth, 2, p.ink);
++  // Tortoise & Hare Progress Race (tortoise = actual %, hare naps at ~30% until passed)
++  x4c::drawTortoiseAndHareBar(renderer, sidePad, barY - 22, innerW, heroProg, p.ink, p.bg);
++  const int heroRuleY = isPortrait ? 316 : (barY + 26);
 +
-+  // 3. Symmetrical 2x3 Command Grid (y=292..460: 3 rows x 56px = 168px)
-+  struct TileSpec {
++  // 3. Minimal Vertical List Menu (generous whitespace, no boxy borders, no ledger, no leaf)
++  struct MenuRowSpec {
 +    const char* label;
-+    int iconKind;
++    const char* meta;
 +  };
-+  const std::vector<TileSpec> tiles = {
-+      {"SHELF", 0},    {"LIBRARY", 1},  {"NEWS", 2},
-+      {"INKCARDS", 3}, {"READ HUB", 4}, {"SYSTEM", 5},
++  const MenuRowSpec menuRows[4] = {
++      {"Library", "Books & shelves"},
++      {"InkCards", "Flashcards & study"},
++      {"Settings", "Display & controls"},
++      {"Extras", "Games, notes & tools"},
 +  };
-+
-+  const int cols = 2;
-+  const int rows = (static_cast<int>(tiles.size()) + 1) / cols;
-+  const int listTop = heroRuleY + 2;  // 292
-+  const int rowH = isPortrait ? 56 : 44;
-+  const int listH = rows * rowH;      // 162 for 3 rows
-+  const int listRuleY = listTop + listH;  // 450
-+  const int colW = pageWidth / cols;
++  const int rowCount = 4;
 +  const int activeMenuIdx = selectorIndex - static_cast<int>(recentBooks.size());
-+  const int labelLh = renderer.getLineHeight(UI_10_FONT_ID);
++  const int labelLh = renderer.getLineHeight(UI_12_FONT_ID);
++  const int rowH = isPortrait ? 78 : 50;
++  const int listTop = heroRuleY + (isPortrait ? 36 : 12);
++  (void)streamHomeLeafBin;
 +
-+  for (int i = 0; i < static_cast<int>(tiles.size()); ++i) {
-+    const int col = i % cols;
-+    const int row = i / cols;
-+    const int tx = col * colW;
-+    const int ty = listTop + row * rowH;
-+    const int cw = (col == cols - 1) ? (pageWidth - col * colW) : colW;
++  for (int i = 0; i < rowCount; ++i) {
++    const int ry = listTop + i * rowH;
++    if (ry + rowH > footY) break;
 +    const bool sel = (activeMenuIdx == i);
-+    const bool fg = sel ? p.bg : p.ink;
++    const int textX = sidePad + (sel ? 22 : 12);
 +    if (sel) {
-+      renderer.fillRect(tx, ty, cw, rowH, p.ink);
-+      // Bold 4px left-edge notch separated by a crisp 2px slit.
-+      renderer.fillRect(tx + 4, ty, 2, rowH, p.bg);
++      // Calm quiet selection indicator: slender left bookmark bar (no harsh black box)
++      renderer.fillRect(sidePad + 2, ry + 18, 4, rowH - 36, p.ink);
 +    }
-+    const int icx = tx + (sel ? 28 : 26);
-+    const int icy = ty + (rowH - 24) / 2;
-+    x4c::drawHomeIcon(renderer, tiles[i].iconKind, icx, icy, fg, sel ? p.ink : p.bg);
-+    const int lx = tx + (sel ? 62 : 60);
-+    const int ly = ty + (rowH - labelLh) / 2;
-+    renderer.drawText(UI_10_FONT_ID, lx, ly, tiles[i].label, fg, EpdFontFamily::BOLD);
-+    // Quiet right-aligned instrument index numeral (01..06), plus READY dot on 03 MORNING ED.
-+    char idxBuf[4] = {static_cast<char>('0' + ((i + 1) / 10)), static_cast<char>('0' + ((i + 1) % 10)), '\0', '\0'};
-+    const int iw = renderer.getTextWidth(SMALL_FONT_ID, idxBuf, EpdFontFamily::REGULAR);
-+    renderer.drawText(SMALL_FONT_ID, tx + cw - iw - 16, ty + (rowH - smallLh) / 2, idxBuf, fg, EpdFontFamily::REGULAR);
-+    if (i == 2 && homeMorningEdReady) {
-+      renderer.fillRect(tx + cw - iw - 28, ty + (rowH / 2) - 3, 6, 6, fg);
-+    }
++    const int ty = ry + (rowH - (labelLh + smallLh + 6)) / 2;
++    renderer.drawText(UI_12_FONT_ID, textX, ty, menuRows[i].label, p.ink,
++                      sel ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
++    renderer.drawText(SMALL_FONT_ID, textX, ty + labelLh + 4, menuRows[i].meta, p.ink,
++                      EpdFontFamily::REGULAR);
 +  }
-+  // Crisp 1px internal row hairlines + single 1px center column rule.
-+  for (int rIdx = 1; rIdx < rows; ++rIdx) {
-+    renderer.fillRect(0, listTop + rIdx * rowH - 1, pageWidth, 1, p.ink);
-+  }
-+  renderer.fillRect(colW, listTop, 1, listH, p.ink);
-+  // 2px full-width rule at y=488 terminating command grid.
-+  renderer.fillRect(0, listRuleY, pageWidth, 2, p.ink);
-+
-+  // 4. Split Bottom Band (y=506..758, 252px tall):
-+  //    Left (x=20..248): ALL-TIME Reading Ledger | Right (x=252..476): SD-streamed leaf plate.
-+  const int bandY = listRuleY + 2;
-+  const int bandH = footY - bandY;
-+  if (isPortrait && bandH >= 160) {
-+    const int lx = 20;
-+    const int lw = 228;  // x=20..248
-+    const int rowH2 = bandH >= 280 ? 50 : 44;
-+    const int ledgerTotalH = smallLh + 8 + 4 * rowH2;
-+    const int hdrY = bandY + (bandH - ledgerTotalH) / 2;
-+    renderer.drawText(SMALL_FONT_ID, lx, hdrY, "ALL-TIME", p.ink, EpdFontFamily::BOLD);
-+    const int hdrRuleY = hdrY + smallLh + 8;
-+    renderer.fillRect(lx, hdrRuleY, lw, 1, p.ink);
-+
++  // Quiet footer summary line near bottom (minimal reading time note instead of heavy ledger)
++  if (isPortrait && footY - (listTop + rowCount * rowH) >= 48) {
 +    const std::string timeVal = (homeTotalMinutes == 0u)
 +                                    ? std::string("0m")
 +                                    : inkcards::ReadingStats::formatDuration(homeTotalMinutes);
-+    const std::string booksStr = std::to_string(homeBooksFinished);
-+    const std::string pagesStr = formatWithCommas(homeTotalPages);
-+    const std::string bestStr = std::to_string(homeBestStreakDays) + "d";
-+    const char* rowLabels[4] = {"BOOKS", "PAGES", "TIME", "BEST STREAK"};
-+    const char* rowValues[4] = {booksStr.c_str(), pagesStr.c_str(), timeVal.c_str(), bestStr.c_str()};
-+    const int valLh = renderer.getLineHeight(UI_10_FONT_ID);
-+    for (int rIdx = 0; rIdx < 4; ++rIdx) {
-+      const int ry = hdrRuleY + rIdx * rowH2;
-+      renderer.drawText(SMALL_FONT_ID, lx, ry + (rowH2 - smallLh) / 2, rowLabels[rIdx], p.ink, EpdFontFamily::REGULAR);
-+      const int vw = renderer.getTextWidth(UI_10_FONT_ID, rowValues[rIdx], EpdFontFamily::BOLD);
-+      renderer.drawText(UI_10_FONT_ID, lx + lw - vw, ry + (rowH2 - valLh) / 2, rowValues[rIdx], p.ink,
-+                        EpdFontFamily::BOLD);
-+      renderer.fillRect(lx, ry + rowH2 - 1, lw, 1, p.ink);
-+    }
-+
-+    const bool isNight = (homeThemeId == 1u);
-+    const char* leafPath = isNight ? "/screensavers/home_leaf.bin" : "/screensavers/light/home_leaf.bin";
-+    streamHomeLeafBin(renderer, leafPath, 252, bandY, bandH, p.ink, isNight);
++    const std::string summary = std::to_string(homeBooksFinished) + " finished  ·  " + timeVal + " read";
++    renderer.drawCenteredText(SMALL_FONT_ID, footY - 40, summary.c_str(), p.ink, EpdFontFamily::REGULAR);
 +  }
 +
 +  // Quick-Command Overlay (hold Select)
@@ -12824,31 +12871,32 @@ index 03a1e90..de0ab2c 100644
    else if (!tabsFocused() && deleteEligible() && listCount() > 0)
      help = tr(STR_HOLD_OPEN_TO_DELETE);
    else if (!tabsFocused() && groupable())
-@@ -1059,7 +1584,33 @@ void LibraryListActivity::render(RenderLock&& lock) {
+@@ -1059,7 +1584,34 @@ void LibraryListActivity::render(RenderLock&& lock) {
    UiTabListActivity::render(std::move(lock));
  }
  
 +void LibraryListActivity::drawLibraryTabIcons() const {
 +  if (degraded || lastTabSlotsRect.width <= 0 || lastTabSlotsRect.height <= 0) return;
-+  const int count = tabCount();
-+  if (count <= 0) return;
++  // Streamlined 3-tab display: Recent, Title, Read (internal Author/Genre cache preserved).
++  static const int kVisibleTabs[3] = {RECENT_TAB, TITLE_TAB, READ_TAB};
++  const int count = 3;
 +  const auto& metrics = UITheme::getInstance().getMetrics();
 +  const bool focused = tabsFocused();
 +  const int slotW = lastTabSlotsRect.width / count;
 +  const int slotY = lastTabSlotsRect.y;
 +  const int slotH = lastTabSlotsRect.height;
-+  for (int i = 0; i < count; ++i) {
-+    const bool selected = (i == activeTab());
-+    const bool showArrow = selected && (i != READ_TAB);
++  for (int vi = 0; vi < count; ++vi) {
++    const int tabId = kVisibleTabs[vi];
++    const bool selected = (tabId == activeTab());
++    const bool showArrow = selected && (tabId != READ_TAB);
 +    const int contentW = showArrow ? (16 + 5 + 7) : 16;
-+    const int sx = lastTabSlotsRect.x + i * slotW;
++    const int sx = lastTabSlotsRect.x + vi * slotW;
 +    const int ix = sx + (slotW - contentW) / 2;
 +    const int iy = slotY + (slotH - 16) / 2;
-+    // Match UiTabListActivity active pill polarity (white icon on solid dark pill, black icon otherwise).
 +    const bool iconInk = selected ? !(focused || metrics.tabPillFullSlot) : true;
-+    drawTabVectorIcon(renderer, i, ix, iy, iconInk);
++    drawTabVectorIcon(renderer, tabId, ix, iy, iconInk);
 +    if (showArrow) {
-+      drawSortTriangle(renderer, ix + 21, iy + 6, isDescendingTab(i, descendingTabs), iconInk);
++      drawSortTriangle(renderer, ix + 21, iy + 6, isDescendingTab(tabId, descendingTabs), iconInk);
 +    }
 +  }
 +}
@@ -13602,13 +13650,13 @@ index 3ca7e52..34ee87e 100644
 +uint32_t s_readStartMs = 0u;
 +uint32_t s_readSessionPages = 0u;
 +int32_t s_readStartBp = -1;
-+bool s_focusMode = false;
++bool s_focusMode = true;  // Quietest page: hide timer pill by default (hold Select to peek).
 +uint32_t s_hlBannerUntilMs = 0u;
 +uint32_t s_focusBannerUntilMs = 0u;
 +uint32_t s_lastHlUndoUntilMs = 0u;
 +const char* s_hlPillText = "SAVED";
 +std::string s_lastHlEntry;
-+uint8_t s_readerThemeId = 1u;
++uint8_t s_readerThemeId = 0u;
 +uint8_t s_readerLastThemeId = 0xFFu;
 +
 +uint8_t loadReaderThemeId() {
@@ -13630,7 +13678,7 @@ index 3ca7e52..34ee87e 100644
 +    }
 +    tf = HalFile{};
 +  }
-+  return 1u;
++  return 0u;
 +}
 +
 +bool undoLastQuickHighlight() {
@@ -14023,7 +14071,7 @@ index 3ca7e52..34ee87e 100644
 +bool x4cIsReaderNightInk() { return s_readerThemeId == 1u; }
 +
 +int x4cReaderHeaderReservedPx(const GfxRenderer& renderer) {
-+  return renderer.getLineHeight(SMALL_FONT_ID) + 12;
++  return s_focusMode ? 0 : (renderer.getLineHeight(SMALL_FONT_ID) + 12);
 +}
 +
 +// Drawn inside EpubReaderActivity::renderBook() before its single displayBuffer() present
